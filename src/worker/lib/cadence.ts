@@ -2,8 +2,8 @@
  * How often the scheduler runs, and what that means for each monitor
  * (scheduler.ts). Pure, so every rule here is unit tested.
  *
- * A plain install runs on its 12-minute Cron Trigger and checks every polled
- * monitor on each run, exactly as it always has. On OpenPing Hosted the
+ * A plain install ticks every minute and checks each polled monitor when its
+ * stored interval is due. On OpenPing Hosted the
  * platform's scheduler ticks every minute and calls a tenant only when it is
  * due (docs/hosted/CONTRACT.md, section 6), so each polled monitor is checked
  * on its own interval, never faster than the plan allows, and the run tells
@@ -23,7 +23,7 @@ import { fastMonitorAllowance, SCHEDULED_MAX_GAP_MS, type PlanLimits } from "../
 export interface Cadence {
   /** "cron": a plain install's Cron Trigger. "platform": OpenPing Hosted's scheduler. */
   kind: "cron" | "platform";
-  /** How far apart runs can be: 12 minutes on the cron, 1 minute on the platform's ticks. */
+  /** How far apart runs can be: one minute in either mode. */
   tickMs: number;
   /** The plan's shortest check interval, in minutes (platform only). */
   minIntervalMinutes: number | null;
@@ -34,10 +34,10 @@ export interface Cadence {
   fastMonitors: number | null;
 }
 
-/** A plain install: the 12-minute cron (wrangler.jsonc). */
+/** A plain install: the one-minute cron (wrangler.jsonc). */
 export const CRON_CADENCE: Cadence = {
   kind: "cron",
-  tickMs: POLLED_INTERVAL_SECONDS * 1000,
+  tickMs: 60 * 1000,
   minIntervalMinutes: null,
   fastMonitors: null,
 };
@@ -114,9 +114,8 @@ export function effectiveIntervals(
  * How often a monitor is checked: its own interval on the platform, at least
  * the plan's shortest, and at least 12 minutes for a fast monitor over the
  * plan's fast monitor allowance (`keptFast` holds the ones within it,
- * keptFastMonitorIds; omitted, all of them are); the cron's 12 minutes on a
- * plain install, whatever is stored (a database brought over from Hosted may
- * hold another). A heartbeat's interval is how often its job pings, and never
+ * keptFastMonitorIds; omitted, all of them are). A plain install uses the
+ * monitor's stored interval. A heartbeat's interval is how often its job pings, and never
  * changes.
  */
 export function checkIntervalSeconds(
@@ -125,7 +124,7 @@ export function checkIntervalSeconds(
   keptFast?: ReadonlySet<string>,
 ): number {
   if (m.type === "heartbeat") return m.intervalSeconds;
-  if (cadence.kind === "cron") return POLLED_INTERVAL_SECONDS;
+  if (cadence.kind === "cron") return m.intervalSeconds;
   const effective = effectiveIntervalSeconds(m.intervalSeconds, cadence.minIntervalMinutes ?? 12);
   if (keptFast && m.id !== undefined && !keptFast.has(m.id)) return Math.max(effective, POLLED_INTERVAL_SECONDS);
   return effective;
@@ -133,9 +132,8 @@ export function checkIntervalSeconds(
 
 /**
  * How early a polled monitor may be checked: half the gap between runs, and
- * never more than half its interval. On the cron that is 6 minutes, so a check
- * due just after a run happens in that run rather than 12 minutes late; on the
- * platform's minute ticks it is 30 seconds, so a monitor never runs a whole
+ * never more than half its interval. On the minute ticks this is 30 seconds,
+ * so a monitor never runs a whole
  * tick early (a 12-minute monitor stays 12 minutes) and a call that arrives a
  * moment before a due time still checks it.
  */
@@ -157,8 +155,8 @@ export function runBaseTime(now: number, scheduledTime: number | undefined, cade
 
 /**
  * How often the end-of-run upkeep (history rollups, retention, expired sign-in
- * cleanup) and the run record happen on the platform: once per 12-minute slot,
- * as on the cron, however often the tenant is called. Notifications still go
+ * cleanup) and the run record happen: once per 12-minute slot in either mode.
+ * Notifications still go
  * out on every run.
  */
 export const UPKEEP_EVERY_MS = SCHEDULED_MAX_GAP_MS;
@@ -169,13 +167,14 @@ export function upkeepSlot(at: number): number {
 }
 
 /**
- * Does this run do the upkeep and keep a run record? Always on the cron. On
- * the platform, only the first run of each 12-minute slot (or any run before
+ * Does this run do the upkeep and keep a run record? Only the first run of each
+ * 12-minute slot (or any run before
  * the first recorded one), and every run that fails is recorded too.
  * `lastRecordedAt` is when the latest finished, successful recorded run started.
  */
-export function isUpkeepRun(now: number, lastRecordedAt: number | null, cadence: Cadence): boolean {
-  if (cadence.kind === "cron") return true;
+export function isUpkeepRun(now: number, lastRecordedAt: number | null, _cadence: Cadence): boolean {
+  // Both the one-minute self-hosted cron and Hosted only do history upkeep
+  // once per 12-minute slot; checks and notifications still run every tick.
   return lastRecordedAt === null || lastRecordedAt < upkeepSlot(now);
 }
 

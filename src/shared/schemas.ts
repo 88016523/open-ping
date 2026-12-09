@@ -290,10 +290,9 @@ const baseMonitorFields = {
 
 /**
  * How often a polled monitor (http, dns, tcp, domain, cert) is checked, in seconds:
- * whole minutes from 1 to 24 hours. Only OpenPing Hosted honours it (each plan
- * sets the shortest, shared/check-interval.ts); a plain install checks every
- * polled monitor on each 12-minute cron run, whatever this says. Omitted on a
- * create: 12 minutes (or the plan's shortest, if longer); on an edit: unchanged.
+ * whole minutes from 1 to 24 hours. OpenPing Hosted applies plan limits;
+ * a plain install uses it directly. Omitted on a create: 10 minutes on a
+ * plain install, 12 minutes on Hosted (or the plan's shortest); on an edit: unchanged.
  * A heartbeat's interval is `config.intervalSeconds`, how often its job pings.
  */
 export const checkIntervalSecondsSchema = z
@@ -357,11 +356,11 @@ export type PublicConfig = z.infer<typeof publicConfigSchema>;
 export type CreateMonitorInput = z.infer<typeof createMonitorSchema>;
 
 /**
- * The self-hosted cron's cadence: a plain install checks every polled monitor
- * (http, dns, tcp, domain, cert) on each 12-minute run, and it is the default
- * interval on OpenPing Hosted.
+ * OpenPing Hosted's default interval and the threshold for its fast monitors.
  */
 export const POLLED_INTERVAL_SECONDS = 720;
+/** A new polled monitor on an install of your own defaults to 10 minutes. */
+export const SELF_HOSTED_DEFAULT_INTERVAL_SECONDS = 600;
 
 /**
  * A monitor's interval: how often a polled one is checked (its own on Hosted,

@@ -309,8 +309,8 @@ export default function MonitorDetail() {
   // otherwise execute from the href (rel/target do not prevent that).
   const targetUrl = monitor.config.url ?? null;
   const safeTargetUrl = safeHttpUrl(targetUrl);
-  // Why it runs at another speed than it is set to (a plan's limits, or an
-  // install of your own's 12-minute schedule); null when it runs as set.
+  // Why it runs at another speed than it is set to (such as a plan's limits);
+  // null when it runs as set.
   const intervalNote = intervalReasonDetail(
     monitor.intervalSeconds,
     monitor.effectiveIntervalSeconds,
@@ -700,6 +700,7 @@ export default function MonitorDetail() {
                 at={state?.next_check_at ?? null}
                 paused={monitor.paused}
                 offHours={currentState === "scheduled_off"}
+                graceMs={plan ? 15 * 60_000 : 2 * 60_000}
               />
             </InfoRow>
             <InfoRow label="Last success">
@@ -787,13 +788,11 @@ export default function MonitorDetail() {
 }
 
 /**
- * When the next check is due. The scheduler runs every 12 minutes, so a
+ * When the next check is due. The self-hosted scheduler runs every minute, so a
  * check whose time has just passed is "due now"; one well past it is
  * overdue (the scheduler may not be running).
  */
-const DUE_GRACE_MS = 15 * 60 * 1000;
-
-function NextCheck({ at, paused, offHours }: { at: number | null; paused: boolean; offHours: boolean }) {
+function NextCheck({ at, paused, offHours, graceMs }: { at: number | null; paused: boolean; offHours: boolean; graceMs: number }) {
   if (paused) return <span className="text-ink-faint">Paused</span>;
   if (at == null) return <>-</>;
   const now = Date.now();
@@ -806,7 +805,7 @@ function NextCheck({ at, paused, offHours }: { at: number | null; paused: boolea
       </span>
     );
   }
-  if (now - at <= DUE_GRACE_MS) return <span title={title}>Due now</span>;
+  if (now - at <= graceMs) return <span title={title}>Due now</span>;
   return (
     <span title={`Was due ${title}`} className="text-degraded">
       Overdue by {formatDuration((now - at) / 1000)}

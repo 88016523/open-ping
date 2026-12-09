@@ -56,7 +56,7 @@ const ROWS: Row[] = [
   },
   {
     label: "Checks",
-    own: "Every 12 minutes by default; you can change it",
+    own: "Every 10 minutes by default; choose 1 minute to 1 day per monitor",
     hosted: "Every 12 minutes, or every minute with the add-on",
   },
   { label: "Status pages", own: "As many as you like", hosted: String(HOSTED_PLAN_LIMITS.statusPages) },
@@ -108,7 +108,7 @@ const ROWS_OPEN: Row[] = [
   },
   {
     label: "Checks",
-    own: "Every 12 minutes by default; you can change it",
+    own: "Every 10 minutes by default; choose 1 minute to 1 day per monitor",
     hosted: CHECKS,
   },
   { label: "Status pages", own: "As many as you like", hosted: String(HOSTED_PLAN_LIMITS.statusPages) },

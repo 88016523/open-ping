@@ -8,13 +8,15 @@ about your own setup.
 
 OpenPing's footprint has three parts:
 
-1. **Scheduled Worker invocations.** One Cron Trigger fires every 12 minutes
-   (`*/12 * * * *`). That's `60 / 12 = 5` runs per hour, or **120 scheduled runs
-   per day**, regardless of how many monitors you have.
+1. **Scheduled Worker invocations.** One Cron Trigger fires every minute
+   (`* * * * *`), or **1,440 scheduled runs per day** regardless of how many
+   monitors you have. History upkeep and diagnostic run records stay on a
+   12-minute cadence.
 2. **Outbound checks.** Each scheduled run checks the monitors that are due. For
-   **3 HTTP monitors** at the 12-minute cadence that's ~3 checks per run, i.e.
-   roughly **360 outbound checks per day** (≈ `120 runs × 3`). More monitors, or
-   shorter intervals, scale this up proportionally - but schedule-aware monitors
+   **3 HTTP monitors** at the default 10-minute cadence, that's roughly **432
+   outbound checks per day** (`144 × 3`). A monitor set to one minute alone
+   makes up to 1,440 checks a day. More monitors or shorter intervals scale
+   this up proportionally - but schedule-aware monitors
    are only checked during their operating hours, which reduces it.
 
    The newer check types behave the same way, just with a different transport:
@@ -82,7 +84,7 @@ A check that would confirm a failure holds the same again for its re-check, and 
 An SSL certificate check that reads the server holds two (the socket and a possible DNS lookup) and is charged one in the common case; one judged from its cached read holds none.
 It keeps room for the work every run ends with (rollups, cleanup, the run record) and for a few alert deliveries.
 Any monitor that doesn't fit stays due for the next tick, most overdue first.
-Nothing is dropped; it just waits 12 minutes.
+Nothing is dropped; it remains due for the next minute's tick.
 
 ### Confirm before alerting and the budget
 
@@ -92,7 +94,7 @@ A check that may need one holds room for it from the start, so a failure a run f
 Holding that room means fewer checks run at the same moment, not fewer checks per run: D1 queries, not fetches, decide how many checks fit on Free.
 Only the last few checks of a run that is nearly out of fetches start without the hold, one at a time, so the end of the budget isn't wasted.
 If one of those fails with no fetch left for its re-check, the run does not record the failure at all: the monitor keeps its state, no incident opens, and it stays due, so the next run checks it first and confirms it then.
-OpenPing chooses a 12-minute delay over an alert that wasn't confirmed; Settings > Diagnostics counts these as deferred re-checks.
+OpenPing waits until the next minute rather than alerting on an unconfirmed failure; Settings > Diagnostics counts these as deferred re-checks.
 A domain monitor whose RDAP lookup was rate limited (HTTP 429), with no recent read to fall back on, is handled the same way: a re-check 5 seconds later would only be refused again, so the failure isn't recorded and the next run asks first; it counts as a deferred re-check too.
 A monitor that is already down gets no re-check, so a long outage costs one fetch per run, and heartbeats are never re-checked.
 With [second-region confirmation](./SECOND_REGION.md) on, a re-check from another region holds 2 more fetches (the hop to the Durable Object and the run's one location lookup); the Durable Object's own requests count against its own invocation, not the run.
@@ -103,7 +105,8 @@ A run with a re-check takes about 5 seconds longer (it waits before the second c
 Measured in `test/integration/scheduler-budget.test.ts` (30 HTTP monitors):
 
 - **Free plan: about 24 checks per run** when checks pass, and about 17 per run while checks are failing, confirming and opening incidents.
-  Polled monitors are checked every 12 minutes, so the Free plan comfortably runs **about 24 monitors that are on at the same time**.
+  The interval is set per monitor. This per-run budget does not guarantee that
+  dozens of 1-minute monitors will fit the Free plan's daily D1 quota.
 - Monitors outside their operating hours cost nothing, so a set of business-hours monitors that don't all overlap goes further, and a monitor that misses a tick is simply checked on the next one.
 - **Workers Paid** (`"WORKERS_PLAN": "paid"` in `wrangler.jsonc`): up to 200 checks per run.
 
@@ -175,7 +178,10 @@ Until 2026-10-31 it wrote about 7: a sample row (3 rows with its two indexes), t
 A failing check, one that changes the state, a warm-up and a blip a re-check cleared still keep a full sample row, and the status timeline is written only when the state changes, so every chart, percentile and list of recent checks shows the same checks as before.
 Measured in `test/integration/hosted-cadence.test.ts` with 20 monitors on the 12-minute cron, a run writes about 119 rows (it was 199): about 60 for the checks, 40 for the day and month rollups (each monitor's current day and month, rewritten on every run), and the rest for the first check of each hour, the lease and the run record.
 The upkeep also clears each hour's logged checks once they are a day old, a row for each monitor and hour, where every sample used to be deleted on its own.
-That is about 15,000 rows written a day for 20 monitors (it was about 26,000), well inside Free's 100,000.
+That historical measurement was about 15,000 rows written a day for 20
+monitors at a 12-minute interval. The minute scheduler adds overhead even when
+checks are not due; faster chosen intervals add more writes. Check the actual
+usage in Cloudflare before adding many 1-minute monitors.
 The all-monitors views (the history, the Overview, the Monitors list and the uptime figures) read only the rows in their range: on an install with 20 monitors and two months of history, from about 700 rows (24 hours) to 14,000 (30 days, whose percentiles read every hour), where each used to read the whole summaries table, about 30,000.
 
 ### Telling OpenPing your plan
@@ -194,8 +200,9 @@ authoritative limits.
 
 ## Keeping usage low
 
-- Polled monitors run every 12 minutes, so each one that is on costs one check
-  per run.
+- Polled monitors use their chosen interval (1–1,440 minutes); every
+  enabled minute tick still reads the scheduler's current state. Use the
+  in-app estimates and your Cloudflare dashboard to watch Free-plan usage.
 - Lean on **schedule-aware monitoring**: outside operating hours a monitor is
   `Scheduled off` and isn't checked.
 - Pause monitors you don't currently need.

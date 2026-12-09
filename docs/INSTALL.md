@@ -5,7 +5,7 @@ install on **your own Cloudflare account** - no prior context required. Every
 step is copy-pasteable.
 
 OpenPing is intentionally tiny to operate: a single Cloudflare Worker (a Hono
-router plus a scheduled handler that runs every 12 minutes), one D1 database, and
+router plus a scheduled handler that runs every minute), one D1 database, and
 the built React SPA served as static assets. There is **no external database and
 no central service** - everything lives in your account, and you control it.
 
@@ -265,7 +265,7 @@ If a deploy would change one (say `WORKERS_PLAN` from `paid` back to `free`), it
 Installs made with the button skip that check, because their repository is the source of truth.
 To run a second OpenPing in the same Cloudflare account, change both `name` and `database_name` in `wrangler.jsonc` first, or the deploy binds the first install's database.
 
-The Cron Trigger that runs the checker **every 12 minutes** (`*/12 * * * *`,
+The Cron Trigger that runs the checker **every minute** (`* * * * *`,
 defined in `wrangler.jsonc`) is enabled automatically on deploy - you don't need
 to configure anything for monitoring to start.
 
@@ -401,7 +401,9 @@ A quick checklist to confirm a healthy install:
   ```
   (`db: true` confirms the D1 binding is wired up.)
 - **Cron is firing** - after ~12 minutes, the **Diagnostics** view in the app
-  (and the `scheduler_runs` table) should show recent scheduled runs. You can
+  (and the `scheduler_runs` table) should show its first recorded upkeep run.
+  Checks run when each monitor is due, while history upkeep and run records
+  occur once per 12-minute slot. You can
   also see the Cron Trigger in the Cloudflare dashboard under **Workers → your
   worker → Triggers → Cron Triggers**.
 - **A test notification** - add a monitor and a channel, then use the channel's

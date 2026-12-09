@@ -3,19 +3,19 @@ import { estimateUsage } from "./diagnostics";
 
 const base = {
   monitors: 0,
-  intervalSeconds: 720,
+  intervalSeconds: 600,
   sampleRows: 0,
   summaryRows: 0,
   incidentRows: 0,
 };
 
 describe("estimateUsage", () => {
-  it("always reports 120 scheduled executions/day (cron every 12 min)", () => {
-    expect(estimateUsage(base).scheduledExecutionsPerDay).toBe(120);
+  it("always reports 1,440 scheduled executions/day (cron every minute)", () => {
+    expect(estimateUsage(base).scheduledExecutionsPerDay).toBe(1440);
     expect(
       estimateUsage({ ...base, monitors: 50, intervalSeconds: 60 })
         .scheduledExecutionsPerDay,
-    ).toBe(120);
+    ).toBe(1440);
   });
 
   it("computes httpChecksPerDay as monitors * (86400/intervalSeconds)", () => {
@@ -40,11 +40,16 @@ describe("estimateUsage", () => {
     expect(
       estimateUsage({ ...base, monitors: 2, intervalSeconds: 0 })
         .httpChecksPerDay,
-    ).toBe(2 * (86400 / 720));
+    ).toBe(2 * (86400 / 600));
     expect(
       estimateUsage({ ...base, monitors: 2, intervalSeconds: -5 })
         .httpChecksPerDay,
-    ).toBe(240);
+    ).toBe(288);
+  });
+
+  it("sums mixed monitor intervals instead of multiplying the fastest one", () => {
+    const out = estimateUsage({ ...base, monitors: 3, intervalSeconds: 60, monitorIntervalsSeconds: [60, 600, 86400] });
+    expect(out.httpChecksPerDay).toBe(1440 + 144 + 1);
   });
 
   it("estimates DB bytes as (samples + summaries + incidents) * ~256 and scales with rows", () => {
@@ -78,10 +83,9 @@ describe("estimateUsage", () => {
     );
   });
 
-  it("estimates rows written per day as measured: 20 monitors every 12 minutes write about 15,000", () => {
+  it("counts 12-minute upkeep separately from each minute's scheduler overhead", () => {
     const out = estimateUsage({ ...base, monitors: 20, intervalSeconds: 720 });
-    // 2,400 checks x 3, 20 x 24 hour summaries x 4, 120 runs x (20 x 2 + 8).
-    expect(out.dbWritesPerDayEstimate).toBe(7_200 + 1_920 + 5_760);
+    expect(out.dbWritesPerDayEstimate).toBe(7_200 + 1_920 + 5_760 + 2_640);
     // Inside the Free plan's 100,000 rows written a day.
     expect(out.dbWritesPerDayEstimate).toBeLessThan(100_000);
   });

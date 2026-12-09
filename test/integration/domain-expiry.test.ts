@@ -134,17 +134,21 @@ async function outboxCount(id: string): Promise<number> {
   return row?.n ?? 0;
 }
 
-async function latestRun() {
-  return env.DB.prepare(
-    `SELECT monitors_checked, confirmations, confirmations_deferred, d1_queries
-     FROM scheduler_runs ORDER BY started_at DESC, rowid DESC LIMIT 1`,
-  ).first<{ monitors_checked: number; confirmations: number; confirmations_deferred: number; d1_queries: number }>();
+let lastResult: Awaited<ReturnType<typeof runScheduled>> | null = null;
+function latestRun() {
+  if (!lastResult || lastResult.outcome === "lease_busy") throw new Error("no completed scheduler run");
+  return {
+    monitors_checked: lastResult.stats.monitorsChecked,
+    confirmations: lastResult.stats.confirmations,
+    confirmations_deferred: lastResult.stats.confirmationsDeferred,
+    d1_queries: lastResult.stats.d1Queries,
+  };
 }
 
 /** One cron run, counting its D1 queries from outside the scheduler. */
 async function run(): Promise<number> {
   const usage = { d1: 0 };
-  await runScheduled(controller, { ...env, DB: countingD1(env.DB, usage) }, FAST);
+  lastResult = await runScheduled(controller, { ...env, DB: countingD1(env.DB, usage) }, FAST);
   return usage.d1;
 }
 

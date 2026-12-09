@@ -22,7 +22,7 @@
     "enabled": true
   },
   "triggers": {
-    "crons": ["*/12 * * * *"]
+    "crons": ["* * * * *"]
   },
   "vars": {
     // Your Cloudflare Workers plan: "free" or "paid". It sets how much one cron

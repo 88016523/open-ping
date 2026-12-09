@@ -447,26 +447,26 @@ describe("check intervals", () => {
     expect(r.structuredContent).toMatchObject({ monitor: { intervalSeconds: 120 } });
   });
 
-  it("checks every polled monitor every 12 minutes on a plain install, whatever is sent", async () => {
+  it("honors a plain install's interval and validates it on every API method", async () => {
     const res = await call("/api/monitors", { json: site("Plain", { intervalSeconds: 60 }), hosted: false });
     expect(res.status).toBe(201);
     const created = await intervalOf(res);
-    expect(created.intervalSeconds).toBe(720);
-    // An interval no install accepts is ignored there too, as any field a plain install doesn't use.
+    expect(created.intervalSeconds).toBe(60);
     const odd = await call("/api/monitors", { json: site("Plain odd", { intervalSeconds: 90 }), hosted: false });
-    expect(odd.status).toBe(201);
-    expect((await intervalOf(odd)).intervalSeconds).toBe(720);
+    expect(odd.status).toBe(400);
     const { id } = created as unknown as { id: string };
     const put = await call(`/api/monitors/${id}`, { method: "PUT", json: site("Plain", { intervalSeconds: 30 }), hosted: false });
-    expect(put.status).toBe(200);
+    expect(put.status).toBe(400);
     const patch = await call(`/api/monitors/${id}`, { method: "PATCH", json: { intervalSeconds: "soon" }, hosted: false });
-    expect(patch.status).toBe(200);
-    expect(await intervalOf(patch)).toMatchObject({ intervalSeconds: 720, effectiveIntervalSeconds: 720, intervalReason: "set" });
+    expect(patch.status).toBe(400);
+    const updated = await call(`/api/monitors/${id}`, { method: "PATCH", json: { intervalSeconds: 86400 }, hosted: false });
+    expect(updated.status).toBe(200);
+    expect(await intervalOf(updated)).toMatchObject({ intervalSeconds: 86400, effectiveIntervalSeconds: 86400, intervalReason: "set" });
 
-    // One brought over from Hosted at 1 minute: still every 12 minutes here, and the API says why.
+    // A 1-minute interval from Hosted remains 1 minute on a plain install.
     await env.DB.prepare("UPDATE monitors SET interval_seconds = 60 WHERE id = ?").bind(id).run();
     const brought = await (await call(`/api/monitors/${id}`, { hosted: false })).json<{ monitor: object }>();
-    expect(brought.monitor).toMatchObject({ intervalSeconds: 60, effectiveIntervalSeconds: 720, intervalReason: "install_schedule" });
+    expect(brought.monitor).toMatchObject({ intervalSeconds: 60, effectiveIntervalSeconds: 60, intervalReason: "set" });
   });
 
   describe("fast monitors", () => {
@@ -618,7 +618,7 @@ describe("check intervals", () => {
       const res = await call("/api/data/import", { json: { data }, hosted });
       expect(res.status, hosted ? "hosted" : "plain").toBe(200);
       const row = await env.DB.prepare("SELECT interval_seconds FROM monitors WHERE name = 'Odd backup'").first();
-      expect(row).toEqual({ interval_seconds: 720 });
+      expect(row).toEqual({ interval_seconds: hosted ? 720 : 600 });
     }
   });
 });

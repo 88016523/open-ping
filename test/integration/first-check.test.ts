@@ -63,7 +63,7 @@ describe("first check right away", () => {
     expect(st?.state).toBe("up");
     expect(st?.last_checked_at).toBeGreaterThanOrEqual(before);
     // The next check is a full interval away, so the cron doesn't repeat it.
-    expect(st!.next_check_at).toBeGreaterThan(Date.now() + 10 * 60_000);
+    expect(st!.next_check_at).toBeGreaterThan(Date.now() + 9 * 60_000);
 
     const detail = await (await apiRequest(`/api/monitors/${monitor.id}/detail`)).json<{
       recentSamples: { state: string }[];

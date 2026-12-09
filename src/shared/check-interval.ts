@@ -9,8 +9,8 @@
  * setting for when the plan allows it again. The plan also caps how many
  * monitors may be fast (`PlanLimits.fastMonitors`); when more are set fast
  * than that (after a downgrade), the oldest active ones keep their speed and the rest are
- * checked every 12 minutes (keptFastMonitorIds). A plain install has no plan and
- * checks every polled monitor on each 12-minute cron run, as it always has.
+ * checked every 12 minutes (keptFastMonitorIds). A plain install has no plan
+ * and uses each monitor's stored interval on a one-minute cron.
  */
 
 import { isFastInterval } from "./hosted-contract";
@@ -71,6 +71,7 @@ export function keptFastMonitorIds(monitors: readonly FastCandidate[], allowance
 
 /** "1 minute", "12 minutes", "1 hour", for a whole number of minutes. */
 export function intervalLabel(minutes: number): string {
+  if (minutes === 1440) return "1 day";
   if (minutes % 60 === 0 && minutes >= 60) {
     const hours = minutes / 60;
     return `${hours} ${hours === 1 ? "hour" : "hours"}`;

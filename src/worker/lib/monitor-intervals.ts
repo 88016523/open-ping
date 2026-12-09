@@ -20,7 +20,7 @@ export interface IntervalFields {
   intervalReason: IntervalReason;
 }
 
-/** How this install is scheduled: the tenant's plan on Hosted (as the platform's calls run), the 12-minute cron otherwise. */
+/** How this install is scheduled: the tenant's plan on Hosted, the one-minute cron otherwise. */
 export function cadenceFor(plan: HostedPlan | undefined): Cadence {
   return plan ? planCadence(plan.limits) : CRON_CADENCE;
 }

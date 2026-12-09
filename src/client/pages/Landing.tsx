@@ -907,13 +907,13 @@ function Hero() {
 
 /* ------------------------------------------------------------------ *
  * 4. How it works: the whole loop, drawn inside the visitor's own Cloudflare
- * account (wrangler.jsonc: the 12-minute cron; scheduler.ts: due checks,
+ * account (wrangler.jsonc: the one-minute cron; scheduler.ts: due checks,
  * capped at 200 a run; db: D1; routes/public.ts: status pages;
  * notifications/: alerts).
  * ------------------------------------------------------------------ */
 
 const FLOW: { icon: LucideIcon; title: string; body: string }[] = [
-  { icon: CalendarClock, title: "Every 12 minutes", body: "A Cron Trigger wakes your Worker." },
+  { icon: CalendarClock, title: "Every minute", body: "A Cron Trigger wakes your Worker; only due monitors are checked." },
   { icon: Server, title: "Your Worker", body: "Checks whatever is due: HTTP, TCP, DNS, domains and heartbeats." },
   { icon: Database, title: "Your D1 database", body: "Keeps every result, incident and the rolled-up history." },
 ];
@@ -1448,7 +1448,7 @@ function Comparison() {
 
       <p className="mt-4 text-center text-xs text-ink-faint">
         OpenPing sets no monitor cap; Cloudflare's per-run limits do. On the free
-        plan about 24 monitors fit at once, checked every 12 minutes (see below).
+        plan about 24 checks fit per run; choose each monitor's interval and watch D1 usage (see below).
       </p>
     </Section>
   );
@@ -1923,7 +1923,7 @@ const FAQS: FaqItem[] = [
   },
   {
     q: "How often does it check?",
-    a: "The scheduler runs every 12 minutes and checks each monitor that's due, most overdue first. That keeps a small install well inside the free plan; the schedule is one line in wrangler.jsonc if your plan allows more runs.",
+    a: "The scheduler runs every minute and checks only monitors that are due, most overdue first. Set each monitor between 1 minute and 1 day; the default is 10 minutes. Watch D1 usage when choosing fast intervals.",
   },
   {
     q: "How do I deploy it?",
@@ -2001,7 +2001,7 @@ const FAQS_OPEN: FaqItem[] = [
   },
   {
     q: "How often does it check?",
-    a: `Every 12 minutes, each monitor that's due, most overdue first. On Hosted, the 1-minute add-on checks up to ${HOSTED_FAST_LIMITS.fastMonitors} monitors every minute, and packs add ${HOSTED_PACKS.fast_monitors.adds} more at a time. In your own account, the schedule is one line in wrangler.jsonc if your Cloudflare plan allows more runs.`,
+    a: `Self-hosted: a minute scheduler checks each monitor at its chosen interval, 1 minute to 1 day. On Hosted, the 1-minute add-on checks up to ${HOSTED_FAST_LIMITS.fastMonitors} monitors every minute, and packs add ${HOSTED_PACKS.fast_monitors.adds} more at a time.`,
   },
   sharedFaq("How do I deploy it?"),
   {

@@ -250,12 +250,12 @@ describe("authenticated monitor lifecycle", () => {
       .run();
 
     const controller: ScheduledController = {
-      cron: "*/12 * * * *",
+      cron: "* * * * *",
       scheduledTime: Date.now(),
       noRetry() {},
     };
-    await runScheduled(controller, env);
-    await runScheduled(controller, env);
+    const firstRun = await runScheduled(controller, env);
+    const secondRun = await runScheduled(controller, env);
 
     const state = await env.DB.prepare(
       `SELECT state, last_error, consecutive_failures, active_incident_id
@@ -293,19 +293,16 @@ describe("authenticated monitor lifecycle", () => {
     )
       .bind(monitorId)
       .all<{ period: string; down_seconds: number }>();
-    expect(summaries.results).toEqual([
-      { period: "day", down_seconds: 1440 },
-      { period: "hour", down_seconds: 1440 },
-      { period: "month", down_seconds: 1440 },
-    ]);
+    expect(summaries.results.find((r) => r.period === "hour")?.down_seconds).toBe(1440);
+    // Day/month rollups run only once per 12-minute slot, so they catch up on
+    // the next upkeep tick; the hourly summary includes both minute ticks.
+    for (const period of ["day", "month"]) {
+      expect(summaries.results.find((r) => r.period === period)?.down_seconds).toBeGreaterThanOrEqual(720);
+    }
 
-    const runs = await env.DB.prepare(
-      `SELECT ok, monitors_checked, check_failures
-       FROM scheduler_runs ORDER BY started_at DESC LIMIT 2`,
-    ).all<{ ok: number; monitors_checked: number; check_failures: number }>();
-    expect(runs.results).toHaveLength(2);
-    for (const run of runs.results) {
-      expect(run).toMatchObject({ ok: 1, monitors_checked: 1, check_failures: 1 });
+    for (const run of [firstRun, secondRun]) {
+      expect(run.outcome).toBe("ran");
+      if (run.outcome === "ran") expect(run.stats).toMatchObject({ monitorsChecked: 1, checkFailures: 1 });
     }
 
     const deleted = await apiRequest(`/api/monitors/${monitorId}`, { method: "DELETE" });
@@ -696,11 +693,11 @@ describe("authenticated monitor lifecycle", () => {
         .run();
 
       const controller: ScheduledController = {
-        cron: "*/12 * * * *",
+        cron: "* * * * *",
         scheduledTime: Date.now(),
         noRetry() {},
       };
-      await runScheduled(controller, env);
+      const scheduled = await runScheduled(controller, env);
       expect(providerFetch).toHaveBeenCalledTimes(2);
 
       const state = await env.DB.prepare(
@@ -741,21 +738,10 @@ describe("authenticated monitor lifecycle", () => {
       const logged = hours.results.flatMap((h) => parseCheckLog(h.bucket_start, h.check_log));
       expect(logged).toEqual([expect.objectContaining({ state: "up", statusCode: 200 })]);
 
-      const run = await env.DB.prepare(
-        `SELECT ok, monitors_checked, monitors_skipped, check_failures
-         FROM scheduler_runs ORDER BY started_at DESC LIMIT 1`,
-      ).first<{
-        ok: number;
-        monitors_checked: number;
-        monitors_skipped: number;
-        check_failures: number;
-      }>();
-      expect(run).toEqual({
-        ok: 1,
-        monitors_checked: 1,
-        monitors_skipped: 0,
-        check_failures: 0,
-      });
+      expect(scheduled.outcome).toBe("ran");
+      if (scheduled.outcome === "ran") {
+        expect(scheduled.stats).toMatchObject({ ok: true, monitorsChecked: 1, monitorsSkipped: 0, checkFailures: 0 });
+      }
     } finally {
       providerFetch.mockRestore();
       if (monitorId) {

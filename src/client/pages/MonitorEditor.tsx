@@ -20,7 +20,7 @@ import { defaultIntervalMinutes, fastUsage, monitorLimitReached, planLimitFromEr
 import type { FastCandidate } from "../../shared/check-interval";
 import { PlanLimitNotice } from "../components/PlanLimitNotice";
 import { CheckIntervalPicker, type StoredEffective } from "../components/CheckIntervalPicker";
-import { checkedEveryText, intervalReasonDetail, type IntervalReason } from "../../shared/check-interval";
+import type { IntervalReason } from "../../shared/check-interval";
 import type { PlanLimitBody } from "../../shared/hosted-contract";
 import { Card } from "../components/ui/Card";
 import { cn } from "../lib/cn";
@@ -143,8 +143,7 @@ interface FormState {
   customTimezone: string;
   customDays: CustomDayRow[];
   customExcludedDates: string;
-  // Check interval (OpenPing Hosted, polled types), in minutes; null until
-  // chosen on a new monitor, which then gets the plan's default.
+  // Polled check interval in minutes; null uses the install's default.
   checkIntervalMinutes: number | null;
   // Alerting
   confirmFailures: ConfirmFailures;
@@ -447,9 +446,7 @@ export default function MonitorEditor() {
   const [storedInterval, setStoredInterval] = useState<number | undefined>(undefined);
   // How often the saved monitor is really checked, as the server reports it.
   const [storedEffective, setStoredEffective] = useState<StoredEffective | undefined>(undefined);
-  // Hosted mode: how often a polled monitor is checked (a self-hosted install
-  // checks every one on each 12-minute run, so it sends none).
-  const checkIntervalMinutes = form.checkIntervalMinutes ?? (plan ? defaultIntervalMinutes(plan, fast) : 12);
+  const checkIntervalMinutes = form.checkIntervalMinutes ?? (plan ? defaultIntervalMinutes(plan, fast) : 10);
   // Focused on submit so screen-reader + keyboard users land on the error
   // summary (which also carries role="alert").
   const errorSummaryRef = useRef<HTMLDivElement>(null);
@@ -644,7 +641,7 @@ export default function MonitorEditor() {
       name: form.name.trim(),
       enabled: form.enabled,
       confirmFailures: form.confirmFailures,
-      ...(plan && form.type !== "heartbeat" ? { intervalSeconds: checkIntervalMinutes * 60 } : {}),
+      ...(form.type !== "heartbeat" ? { intervalSeconds: checkIntervalMinutes * 60 } : {}),
       schedule,
       categoryId: form.categoryId,
       public: publicConfig,
@@ -757,6 +754,11 @@ export default function MonitorEditor() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (form.type !== "heartbeat" && (!Number.isInteger(checkIntervalMinutes) || checkIntervalMinutes < 1 || checkIntervalMinutes > 1440)) {
+      setErrors(["Check interval must be a whole number from 1 to 1,440 minutes."]);
+      requestAnimationFrame(() => errorSummaryRef.current?.focus());
+      return;
+    }
     setSaving(true);
     setErrors([]);
     setRefused(null);
@@ -1566,15 +1568,40 @@ export default function MonitorEditor() {
           </FormCard>
         )}
 
-        {/* An install of your own checks every polled monitor on its 12-minute
-            schedule; say so when this one was set to another interval (brought
-            over from OpenPing Hosted). */}
-        {!plan && form.type !== "heartbeat" && storedEffective && storedEffective.reason !== "set" && (
+        {!plan && form.type !== "heartbeat" && (
           <FormCard title="Check interval" description="How often OpenPing checks this monitor.">
-            <p className="text-sm text-ink">{checkedEveryText(storedEffective.effectiveSeconds, storedEffective.reason)}</p>
-            <p className="mt-1 text-xs text-ink-faint">
-              {intervalReasonDetail(storedEffective.intervalSeconds, storedEffective.effectiveSeconds, storedEffective.reason)}
-            </p>
+            <div className="flex flex-wrap items-end gap-3">
+              <Field label="Minutes (1–1,440)">
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  step={1}
+                  required
+                  value={Number.isNaN(checkIntervalMinutes) ? "" : checkIntervalMinutes}
+                  onChange={(e) => set("checkIntervalMinutes", e.target.value === "" ? NaN : Number(e.target.value))}
+                  className="input w-36"
+                />
+              </Field>
+              <select
+                aria-label="Check interval preset"
+                value=""
+                onChange={(e) => set("checkIntervalMinutes", Number(e.target.value))}
+                className="input w-auto"
+              >
+                <option value="">Quick set</option>
+                <option value="1">1 minute</option>
+                <option value="5">5 minutes</option>
+                <option value="10">10 minutes</option>
+                <option value="60">1 hour</option>
+                <option value="1440">1 day</option>
+              </select>
+            </div>
+            {Number.isInteger(checkIntervalMinutes) && checkIntervalMinutes > 0 && (
+              <p className="mt-2 text-xs text-ink-muted">
+                Up to {Math.ceil(1440 / checkIntervalMinutes).toLocaleString()} checks a day while active. Frequent checks use more Cloudflare requests and D1 writes; review your account usage.
+              </p>
+            )}
           </FormCard>
         )}
 

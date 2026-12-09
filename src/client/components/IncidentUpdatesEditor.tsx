@@ -39,7 +39,7 @@ function alertsNote(notify: boolean, r: PostUpdateResponse): string {
   if (r.alertsError) return "Posted, but its alerts could not be queued.";
   const n = r.alertsQueued ?? 0;
   if (n === 0) return "Posted. No alert channel takes incident updates for this monitor.";
-  return `Posted. ${n} alert channel${n === 1 ? "" : "s"} will hear about it within 12 minutes.`;
+  return `Posted. ${n} alert channel${n === 1 ? "" : "s"} will hear about it on the next scheduler run.`;
 }
 
 function errorText(e: unknown): string {

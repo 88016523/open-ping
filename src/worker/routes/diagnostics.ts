@@ -18,11 +18,12 @@ export const diagnostics = new Hono<AppEnv>();
 diagnostics.use("*", requireAuth);
 
 
-/** Cron fires every 12 minutes (PRD §25). */
-const CRON_INTERVAL_MINUTES = 12;
+/** Self-hosted cron ticks every minute; history upkeep stays on 12-minute slots. */
+const CRON_INTERVAL_MINUTES = 1;
+const UPKEEP_INTERVAL_MINUTES = 12;
 const SECONDS_PER_DAY = 86400;
 /** Default check cadence when no monitors exist to sample a real interval. */
-const DEFAULT_INTERVAL_SECONDS = 720;
+const DEFAULT_INTERVAL_SECONDS = 600;
 /** Rows a run reads per monitor on a two-month-old install (estimateUsage). */
 const READS_PER_MONITOR_RUN = 130;
 /** Very rough per-row footprint used only for a ballpark DB size estimate. */
@@ -52,6 +53,7 @@ const DEFAULT_RETENTION: RetentionConfig = {
 export function estimateUsage(input: {
   monitors: number;
   intervalSeconds: number;
+  monitorIntervalsSeconds?: readonly number[];
   sampleRows: number;
   summaryRows: number;
   incidentRows: number;
@@ -70,14 +72,16 @@ export function estimateUsage(input: {
   const summaryRows = Math.max(0, input.summaryRows);
   const incidentRows = Math.max(0, input.incidentRows);
 
-  // Cron runs every 12 min => 24*60/12 = 120 scheduled executions/day.
   const scheduledExecutionsPerDay = Math.round(
     (24 * 60) / CRON_INTERVAL_MINUTES,
   );
+  const upkeepExecutionsPerDay = (24 * 60) / UPKEEP_INTERVAL_MINUTES;
 
-  // Each enabled monitor is checked once per interval.
-  const checksPerMonitorPerDay = SECONDS_PER_DAY / intervalSeconds;
-  const httpChecksPerDay = Math.round(monitors * checksPerMonitorPerDay);
+  // Sum each active polled monitor's cadence, rather than applying the fastest
+  // one to every monitor. This is an upper bound when schedules turn checks off.
+  const httpChecksPerDay = Math.round(input.monitorIntervalsSeconds
+    ? input.monitorIntervalsSeconds.reduce((sum, seconds) => sum + SECONDS_PER_DAY / seconds, 0)
+    : monitors * SECONDS_PER_DAY / intervalSeconds);
 
   // Rows read: each run reads every monitor and its state, and its upkeep
   // re-reads the hour and day summaries that may have changed (up to two days
@@ -85,7 +89,8 @@ export function estimateUsage(input: {
   // with two months of history (test/integration/history-compaction.test.ts),
   // plus a few rows a check.
   const dbReadsPerDayEstimate = Math.round(
-    scheduledExecutionsPerDay * (monitors * READS_PER_MONITOR_RUN + 10) + httpChecksPerDay * 5,
+    upkeepExecutionsPerDay * (monitors * READS_PER_MONITOR_RUN + 10) +
+    (scheduledExecutionsPerDay - upkeepExecutionsPerDay) * (monitors * 2 + 10) + httpChecksPerDay * 5,
   );
 
   // Rows written, index entries included, as D1 bills them (measured in
@@ -96,7 +101,9 @@ export function estimateUsage(input: {
   // month summaries, plus about 8 rows of its own (its lease and run record).
   // Failures and state changes add their sample, incident and timeline rows.
   const dbWritesPerDayEstimate = Math.round(
-    httpChecksPerDay * 3 + monitors * 24 * 4 + scheduledExecutionsPerDay * (monitors * 2 + 8),
+    httpChecksPerDay * 3 + monitors * 24 * 4 +
+    upkeepExecutionsPerDay * (monitors * 2 + 8) +
+    (scheduledExecutionsPerDay - upkeepExecutionsPerDay) * 2,
   );
 
   // Very rough ballpark; real row sizes vary with payload/error text.
@@ -259,12 +266,13 @@ diagnostics.get("/usage", async (c) => {
 
   const counts = await gatherCounts(env);
 
-  // Representative cadence: the tightest interval among enabled monitors drives
-  // the worst-case check volume. Falls back to the default when none exist.
-  const intervalRow = await env.DB.prepare(
-    "SELECT MIN(interval_seconds) AS n FROM monitors WHERE enabled = 1",
-  ).first<{ n: number | null }>();
-  const intervalSeconds = intervalRow?.n ?? DEFAULT_INTERVAL_SECONDS;
+  const intervalRows = await env.DB.prepare(
+    "SELECT interval_seconds FROM monitors WHERE enabled = 1 AND paused = 0 AND type <> 'heartbeat'",
+  ).all<{ interval_seconds: number }>();
+  const monitorIntervalsSeconds = (intervalRows.results ?? []).map((row) => row.interval_seconds);
+  const intervalSeconds = monitorIntervalsSeconds.length > 0
+    ? Math.min(...monitorIntervalsSeconds)
+    : DEFAULT_INTERVAL_SECONDS;
 
   const incidentRows = await countRows(
     env,
@@ -274,6 +282,7 @@ diagnostics.get("/usage", async (c) => {
   const usage = estimateUsage({
     monitors: counts.monitorsEnabled,
     intervalSeconds,
+    monitorIntervalsSeconds,
     sampleRows: counts.samples,
     summaryRows: counts.summaries,
     incidentRows,

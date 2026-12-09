@@ -47,7 +47,7 @@ does not reduce uptime.
 ## Tech stack
 
 - **Frontend:** React + TypeScript + Vite + Tailwind CSS v4 (PWA)
-- **Backend:** Cloudflare Worker (Hono router, Zod), scheduled handler every 12 min
+- **Backend:** Cloudflare Worker (Hono router, Zod), scheduled handler every minute; self-hosted polled monitors choose 1–1,440 minutes independently
 - **Storage:** Cloudflare D1 + Worker secrets
 - **External:** GitHub OAuth · Resend · Web Push · Slack · Microsoft Teams · Discord · Telegram
 

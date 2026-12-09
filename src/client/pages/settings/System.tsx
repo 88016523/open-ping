@@ -310,7 +310,7 @@ function UsageCard({ usage, loading, error }: { usage: UsageResponse | null; loa
                 <Stat label="Scheduled runs a day" value={usage.scheduledExecutionsPerDay.toLocaleString()} />
               </Card>
               <Card className="bg-surface-2/40 p-4">
-                <Stat label="HTTP checks a day" value={usage.httpChecksPerDay.toLocaleString()} />
+                <Stat label="Polled checks a day" value={usage.httpChecksPerDay.toLocaleString()} />
               </Card>
               <Card className="bg-surface-2/40 p-4">
                 <Stat
