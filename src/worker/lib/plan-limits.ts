@@ -241,6 +241,7 @@ export const reportUsageAfterChange: MiddlewareHandler<AppEnv> = async (c, next)
   const { method, path } = c.req;
   const match = USAGE_PATH.exec(path);
   const changed =
+    (method === "POST" && /^\/api\/monitors\/[^/]+\/duplicate$/.test(path)) ||
     (method === "POST" && ((match && !match[2]) || path === "/api/data/import")) ||
     (method === "DELETE" && !!match?.[2]) ||
     ((method === "PUT" || method === "PATCH") && match?.[1] === "monitors" && !!match[2]);

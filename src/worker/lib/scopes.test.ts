@@ -49,6 +49,7 @@ describe("route scope table", () => {
     expect(routeAccess("GET", "/api/api-tokens/self")).toBe("token");
     expect(routeAccess("GET", "/api/incidents/export.csv")).toBe("incidents:read");
     expect(routeAccess("POST", "/api/monitors/mon_1/pause")).toBe("monitors:edit");
+    expect(routeAccess("POST", "/api/monitors/mon_1/duplicate")).toBe("monitors:edit");
     expect(routeAccess("POST", "/api/monitors/mon_1/test")).toBe("monitors:edit");
     expect(routeAccess("DELETE", "/api/monitors/mon_1")).toBe("monitors:edit");
     expect(routeAccess("DELETE", "/api/api-tokens/tok_1")).toBe("session");
