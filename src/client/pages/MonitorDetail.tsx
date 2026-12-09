@@ -10,6 +10,7 @@ import {
   Pencil,
   Trash2,
   Copy,
+  CopyPlus,
   Check,
   AlertTriangle,
   ShieldCheck,
@@ -493,6 +494,10 @@ export default function MonitorDetail() {
           <Link to={`/monitors/${id}/edit`} className={btn}>
             <Pencil className="size-4" />
             Edit
+          </Link>
+          <Link to={`/monitors/new?copy=${encodeURIComponent(monitor.id)}`} className={btn}>
+            <CopyPlus className="size-4" />
+            Duplicate
           </Link>
           <button onClick={onDelete} disabled={pending !== null} className={btnDanger}>
             {pending === "delete" ? (

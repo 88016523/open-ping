@@ -158,6 +158,7 @@ interface LoadedMonitor {
   type: MonitorType;
   name: string;
   enabled: boolean;
+  paused: boolean;
   config: HttpConfig | HeartbeatConfig | DnsConfig | TcpConfig | DomainConfig | CertConfig;
   schedule: Schedule;
   assertions: Assertion[];
@@ -391,6 +392,11 @@ function prefill(m: LoadedMonitor): FormState {
   return base;
 }
 
+function duplicateName(name: string): string {
+  const suffix = " (copy)";
+  return `${name.slice(0, 120 - suffix.length).trimEnd()}${suffix}`;
+}
+
 function toggle<T>(arr: T[], v: T): T[] {
   return arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v];
 }
@@ -422,6 +428,7 @@ export default function MonitorEditor() {
   const { id } = useParams();
   const isEdit = Boolean(id);
   const [searchParams] = useSearchParams();
+  const copyId = isEdit ? null : searchParams.get("copy") || null;
   const requestedType = monitorTypeFromQuery(searchParams.get("type"));
   const navigate = useNavigate();
   const { csrf } = useBootstrap();
@@ -430,7 +437,7 @@ export default function MonitorEditor() {
   const [form, setForm] = useState<FormState>(() =>
     initialForm(isEdit ? "http" : requestedType),
   );
-  const [loading, setLoading] = useState(isEdit);
+  const [loading, setLoading] = useState(isEdit || Boolean(copyId));
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
@@ -446,6 +453,7 @@ export default function MonitorEditor() {
   const [storedInterval, setStoredInterval] = useState<number | undefined>(undefined);
   // How often the saved monitor is really checked, as the server reports it.
   const [storedEffective, setStoredEffective] = useState<StoredEffective | undefined>(undefined);
+  const [sourcePaused, setSourcePaused] = useState(false);
   const checkIntervalMinutes = form.checkIntervalMinutes ?? (plan ? defaultIntervalMinutes(plan, fast) : 10);
   // Focused on submit so screen-reader + keyboard users land on the error
   // summary (which also carries role="alert").
@@ -474,19 +482,22 @@ export default function MonitorEditor() {
   }, []);
 
   useEffect(() => {
-    if (!id) return;
+    const sourceId = id ?? copyId;
+    if (!sourceId) return;
     let cancelled = false;
     setLoading(true);
+    setLoadError(null);
     void (async () => {
       try {
         const { monitor } = await api<{ monitor: LoadedMonitor }>(
-          `/api/monitors/${id}`,
+          `/api/monitors/${encodeURIComponent(sourceId)}`,
         );
         if (cancelled) return;
         const loaded = prefill(monitor);
-        setForm(loaded);
-        setStoredInterval(loaded.checkIntervalMinutes ?? undefined);
-        if (monitor.type !== "heartbeat" && typeof monitor.intervalSeconds === "number" && monitor.effectiveIntervalSeconds && monitor.intervalReason) {
+        setForm(copyId ? { ...loaded, name: duplicateName(loaded.name) } : loaded);
+        setSourcePaused(Boolean(copyId && monitor.paused));
+        setStoredInterval(isEdit ? loaded.checkIntervalMinutes ?? undefined : undefined);
+        if (isEdit && monitor.type !== "heartbeat" && typeof monitor.intervalSeconds === "number" && monitor.effectiveIntervalSeconds && monitor.intervalReason) {
           setStoredEffective({
             intervalSeconds: monitor.intervalSeconds,
             effectiveSeconds: monitor.effectiveIntervalSeconds,
@@ -507,14 +518,14 @@ export default function MonitorEditor() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, copyId, isEdit]);
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((f) => ({ ...f, [key]: value }) as FormState);
   }
 
   const showBody = form.method !== "GET" && form.method !== "HEAD";
-  const cancelTo = isEdit ? `/monitors/${id}` : "/monitors";
+  const cancelTo = isEdit ? `/monitors/${id}` : copyId ? `/monitors/${encodeURIComponent(copyId)}` : "/monitors";
 
   // --- Header rows ---
   const addHeader = () =>
@@ -767,7 +778,7 @@ export default function MonitorEditor() {
       const result = await api<{
         monitor: { id: string; heartbeatToken?: string | null };
       }>(
-        isEdit ? `/api/monitors/${id}` : "/api/monitors",
+        isEdit ? `/api/monitors/${id}` : copyId ? `/api/monitors/${encodeURIComponent(copyId)}/duplicate` : "/api/monitors",
         {
           method: isEdit ? "PUT" : "POST",
           json: payload,
@@ -822,13 +833,15 @@ export default function MonitorEditor() {
         className="inline-flex items-center gap-1.5 text-xs text-ink-muted transition-colors hover:text-ink"
       >
         <ArrowLeft className="size-3.5" />
-        {isEdit ? "Back to monitor" : "Back to monitors"}
+        {isEdit || copyId ? "Back to monitor" : "Back to monitors"}
       </Link>
       <h1 className="mt-2 text-xl font-semibold tracking-tight">
-        {isEdit ? "Edit monitor" : "New monitor"}
+        {isEdit ? "Edit monitor" : copyId ? "Duplicate monitor" : "New monitor"}
       </h1>
       <p className="mt-1 text-sm text-ink-muted">
-        {TYPE_DESCRIPTIONS[form.type]}
+        {copyId
+          ? "Review the copy before creating it. Stored credentials stay private; heartbeats receive a new URL."
+          : TYPE_DESCRIPTIONS[form.type]}
       </p>
     </div>
   );
@@ -880,11 +893,11 @@ export default function MonitorEditor() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               label="Type"
-              hint={isEdit ? "Type can't be changed after creation." : undefined}
+              hint={isEdit ? "Type can't be changed after creation." : copyId ? "The copy keeps the source type." : undefined}
             >
               <select
                 value={form.type}
-                disabled={isEdit}
+                disabled={isEdit || Boolean(copyId)}
                 onChange={(e) => set("type", e.target.value as MonitorType)}
                 className="input disabled:opacity-60"
               >
@@ -904,6 +917,7 @@ export default function MonitorEditor() {
               />
             </div>
           </div>
+          {sourcePaused && <p className="text-xs text-ink-muted">The source is paused. This copy will start paused too.</p>}
         </FormCard>
 
         {/* 2. HTTP config */}
@@ -1861,7 +1875,7 @@ export default function MonitorEditor() {
             ) : (
               <Save className="size-4" />
             )}
-            {isEdit ? "Save changes" : "Create monitor"}
+            {isEdit ? "Save changes" : copyId ? "Create copy" : "Create monitor"}
           </button>
         </div>
       </form>

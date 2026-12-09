@@ -53,6 +53,7 @@ export const ROUTE_SCOPES: Record<string, RouteAccess> = {
   "GET /api/monitors/:id/detail": "monitors:read",
   "GET /api/monitors/:id/icon": "monitors:read",
   "POST /api/monitors": "monitors:edit",
+  "POST /api/monitors/:id/duplicate": "monitors:edit",
   "PUT /api/monitors/:id": "monitors:edit",
   "PATCH /api/monitors/:id": "monitors:edit",
   "POST /api/monitors/:id/pause": "monitors:edit",

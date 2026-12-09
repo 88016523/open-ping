@@ -23,7 +23,7 @@ import {
   computeUptimeWindows,
   UPTIME_WINDOWS,
 } from "../history/metrics";
-import { redactConfig } from "../lib/secret-config";
+import { mergeSecrets, redactConfig } from "../lib/secret-config";
 import { downtimeBreakdown, loadRangeHistory } from "../history/range";
 import { loggedChecks, mergeChecks, type ListedCheck } from "../history/check-log";
 import { bucketStart, sampleHorizon } from "../history/rollups";
@@ -146,6 +146,7 @@ export async function createMonitorFromBody(
   env: Env,
   body: unknown,
   plan?: HostedPlan,
+  opts: { paused?: boolean } = {},
 ): Promise<MonitorWriteResult> {
   const parsed = createMonitorSchema.safeParse(body);
   if (!parsed.success) {
@@ -155,7 +156,7 @@ export async function createMonitorFromBody(
   const refused =
     intervalLimit(plan, input) ?? (await monitorLimit(env, plan)) ?? (await fastMonitorLimit(env, plan, input));
   if (refused) return refused;
-  return { ok: true, monitor: await createMonitor(env, input) };
+  return { ok: true, monitor: await createMonitor(env, input, opts) };
 }
 
 /**
@@ -172,6 +173,33 @@ export async function createMonitorAndCheck(
   const r = await createMonitorFromBody(env, body, plan);
   if (!r.ok) return r;
   return { ...r, firstCheck: await firstCheckWithin(env, r.monitor, waitUntil) };
+}
+
+/** Create a separate monitor from an edited copy without exposing stored secrets. */
+export async function duplicateMonitorAndCheck(
+  env: Env,
+  sourceId: string,
+  body: unknown,
+  waitUntil: ((p: Promise<unknown>) => void) | undefined,
+  plan?: HostedPlan,
+): Promise<MonitorWriteResult & { firstCheck?: FirstCheckResult }> {
+  const source = await getMonitor(env, sourceId);
+  if (!source) return { ok: false, status: 404, error: "not_found" };
+  const parsed = createMonitorSchema.safeParse(body);
+  if (!parsed.success) return { ok: false, status: 400, error: "validation", issues: parsed.error.issues };
+  if (parsed.data.type !== source.type) return { ok: false, status: 400, error: "type_immutable" };
+
+  // The editor receives blanked secrets. Only the authenticated Worker can
+  // restore them from the source; re-parse so a changed auth type cannot carry
+  // an unrelated credential into the new monitor.
+  const merged = createMonitorSchema.safeParse({
+    ...parsed.data,
+    config: mergeSecrets(parsed.data.config as Record<string, unknown>, source.config as Record<string, unknown>),
+  });
+  if (!merged.success) return { ok: false, status: 400, error: "validation", issues: merged.error.issues };
+  const result = await createMonitorFromBody(env, merged.data, plan, { paused: source.paused });
+  if (!result.ok) return result;
+  return { ...result, firstCheck: await firstCheckWithin(env, result.monitor, waitUntil) };
 }
 
 /** The request's `waitUntil`, when the runtime gave it one. */
@@ -321,6 +349,14 @@ monitors.get("/", async (c) => {
 monitors.post("/", async (c) => {
   const body = await c.req.json().catch(() => undefined);
   const r = await createMonitorAndCheck(c.env, body, requestWaitUntil(c), hostedPlan(c));
+  if (!r.ok) return c.json(writeError(r), r.status);
+  const monitor = await withInterval(c.env, hostedPlan(c), presentCreatedMonitor(r.monitor));
+  return c.json({ monitor, firstCheck: r.firstCheck }, 201);
+});
+
+monitors.post("/:id/duplicate", async (c) => {
+  const body = await c.req.json().catch(() => undefined);
+  const r = await duplicateMonitorAndCheck(c.env, c.req.param("id"), body, requestWaitUntil(c), hostedPlan(c));
   if (!r.ok) return c.json(writeError(r), r.status);
   const monitor = await withInterval(c.env, hostedPlan(c), presentCreatedMonitor(r.monitor));
   return c.json({ monitor, firstCheck: r.firstCheck }, 201);

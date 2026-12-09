@@ -140,6 +140,23 @@ afterEach(() => {
 });
 
 describe("monitors", () => {
+  it("applies the create limit and reports usage when duplicating", async () => {
+    const source = await call("/api/monitors", { json: heartbeat("Original") });
+    expect(source.status).toBe(201);
+    const id = (await source.json<{ monitor: { id: string } }>()).monitor.id;
+    limits = { ...PLAN_LIMITS.trial, monitors: 1 };
+    const duplicate = () => call(`/api/monitors/${id}/duplicate`, { json: heartbeat("Original (copy)") });
+    const refused = await duplicate();
+    expect(refused.status).toBe(402);
+    expect(await refused.json()).toMatchObject({ limit: "monitors", allowed: 1, requested: 2 });
+    expect(await count("monitors")).toBe(1);
+
+    limits = { ...PLAN_LIMITS.trial, monitors: 2 };
+    expect((await duplicate()).status).toBe(201);
+    expect(await count("monitors")).toBe(2);
+    expect(usageReports.at(-1)).toMatchObject({ monitors: 2 });
+  });
+
   it("creates up to the plan's monitors, then answers 402 with the plan-limit body", async () => {
     for (let i = 1; i <= 5; i++) {
       const res = await call("/api/monitors", { json: heartbeat(`Job ${i}`) });

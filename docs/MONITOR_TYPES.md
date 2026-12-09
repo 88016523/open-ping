@@ -36,6 +36,10 @@ A heartbeat monitor waits for its first ping.
 The create request waits up to 5 seconds for the check and returns it as `firstCheck` (`checked`, `scheduled_off`, `maintenance`, `skipped` or `running`); a slower check finishes in the background and the monitor page refreshes until its state arrives.
 Imported backups are not checked on import; the next cron run checks them.
 
+## Duplicate a monitor
+
+On a monitor's detail page, choose **Duplicate** to review a prefilled new-monitor form. Change its name, target, interval or other settings before choosing **Create copy**. The new monitor has its own state and history; an enabled, unpaused polled copy gets a first check as usual. A paused source creates a paused copy. Stored HTTP credentials and optional heartbeat shared secrets are carried over inside the Worker without being shown in the form or response. A heartbeat copy gets a new one-time ingest URL, so the source job's URL keeps working independently. The same operation is available to authenticated API clients as `POST /api/monitors/:id/duplicate` with the edited full monitor body.
+
 ## Confirm before alerting
 
 One failed request shouldn't page anyone.
