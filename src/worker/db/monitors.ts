@@ -3,6 +3,7 @@ import { newId, randomToken, sha256hex } from "../lib/ids";
 import { encryptConfig, decryptConfig, mergeSecrets } from "../lib/secret-config";
 import { MONITOR_TYPES, type MonitorType } from "../../shared/states";
 import { intervalSecondsOf } from "../../shared/schemas";
+import { nextCheckAt } from "../lib/schedule";
 import type { FastCandidate } from "../../shared/check-interval";
 import type {
   Assertion,
@@ -32,9 +33,8 @@ type MonitorConfig =
  * Monitor CRUD data layer. The `monitors` table stores config/schedule/
  * assertions/notify/public as JSON TEXT and booleans as 0/1 integers; this
  * module maps rows to/from a camelCase `MonitorRecord` with parsed objects.
- * Timestamps are epoch milliseconds. Polled monitors (http/dns/tcp/domain) run
- * on a fixed interval (720s); heartbeat monitors derive interval/grace from
- * their config.
+ * Timestamps are epoch milliseconds. Polled monitors use their stored interval;
+ * heartbeat monitors derive interval/grace from their config.
  */
 
 export interface MonitorRecord {
@@ -338,7 +338,7 @@ export async function updateMonitor(
 
   // Full replace of mutable fields; id, heartbeat_token, created_at and
   // sort_order are preserved (type is immutable, enforced at the route layer).
-  await env.DB.prepare(
+  const update = env.DB.prepare(
     `UPDATE monitors SET
        name = ?, enabled = ?, interval_seconds = ?, grace_seconds = ?, confirm_failures = ?,
        config = ?, schedule = ?, assertions = ?, notify = ?, public = ?,
@@ -359,8 +359,21 @@ export async function updateMonitor(
       input.categoryId ?? null,
       now,
       id,
-    )
-    .run();
+    );
+
+  const statements = [update];
+  if (existing.type !== "heartbeat" && intervalSeconds !== existing.intervalSeconds) {
+    const state = await env.DB.prepare(
+      "SELECT last_checked_at FROM monitor_state WHERE monitor_id = ?",
+    ).bind(id).first<{ last_checked_at: number | null }>();
+    const next = state?.last_checked_at == null
+      ? now
+      : nextCheckAt(input.schedule, new Date(state.last_checked_at), intervalSeconds).getTime();
+    statements.push(env.DB.prepare(
+      "UPDATE monitor_state SET next_check_at = ?, updated_at = ? WHERE monitor_id = ?",
+    ).bind(next, now, id));
+  }
+  await env.DB.batch(statements);
 
   return getMonitor(env, id);
 }

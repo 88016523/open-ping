@@ -20,6 +20,7 @@ import {
   checkIntervalSecondsSchema,
   intervalSecondsOf,
   POLLED_INTERVAL_SECONDS,
+  SELF_HOSTED_DEFAULT_INTERVAL_SECONDS,
   type CreateMonitorInput,
 } from "../../shared/schemas";
 import { defaultIntervalSeconds, planMinimumSeconds } from "../../shared/check-interval";
@@ -140,7 +141,7 @@ export async function fastMonitorLimit(
  * plan allows next to the fast monitors already here; any past that are
  * restored at 12 minutes instead of refusing the restore (the editor can make
  * them fast again once the plan allows more). Run on what importedCheckInterval
- * resolved. A plain install has no plan and stores 12 minutes anyway.
+ * resolved. A plain install has no fast-monitor cap and preserves the interval.
  */
 export async function importedFastIntervals(
   env: Env,
@@ -160,11 +161,10 @@ export async function importedFastIntervals(
 }
 
 /**
- * The check interval a create or an edit of a polled monitor stores. On a plain
- * install it is always the cron's 12 minutes, whatever was sent (a backup or a
- * client from OpenPing Hosted may carry another). In hosted mode it is what was
- * sent; on an edit that sent none, the stored one; on a create that sent none,
- * 12 minutes or the plan's shortest if longer. `intervalLimit` then holds it to
+ * The check interval a create or an edit of a polled monitor stores. A plain
+ * install uses the requested interval, the stored one on edit, or 10 minutes
+ * on create. Hosted uses the same precedence, but defaults to 12 minutes or
+ * the plan's shortest if longer. `intervalLimit` then holds it to
  * the plan. Heartbeats are returned as they are.
  */
 export function withCheckInterval(
@@ -173,24 +173,15 @@ export function withCheckInterval(
   existing?: Pick<MonitorRecord, "type" | "intervalSeconds"> | null,
 ): CreateMonitorInput {
   if (input.type === "heartbeat") return input;
-  if (!plan) return { ...input, intervalSeconds: POLLED_INTERVAL_SECONDS };
+  if (!plan) {
+    const kept = existing && existing.type !== "heartbeat" ? existing.intervalSeconds : undefined;
+    return { ...input, intervalSeconds: input.intervalSeconds ?? kept ?? SELF_HOSTED_DEFAULT_INTERVAL_SECONDS };
+  }
   const kept = existing && existing.type !== "heartbeat" ? existing.intervalSeconds : undefined;
   return {
     ...input,
     intervalSeconds: input.intervalSeconds ?? kept ?? defaultIntervalSeconds(plan.limits.minIntervalMinutes),
   };
-}
-
-/**
- * A monitor body with `intervalSeconds` left out when there is no plan: a
- * plain install never uses it, so like any other field it doesn't know, it is
- * ignored rather than refused (an API client or a backup from OpenPing Hosted
- * may send one). Anything that isn't an object is returned as it is.
- */
-export function ignoreIntervalWithoutPlan(body: unknown, plan: HostedPlan | undefined): unknown {
-  if (plan || !body || typeof body !== "object" || Array.isArray(body) || !("intervalSeconds" in body)) return body;
-  const { intervalSeconds: _ignored, ...rest } = body as Record<string, unknown>;
-  return rest;
 }
 
 /**

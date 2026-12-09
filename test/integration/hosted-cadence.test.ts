@@ -3,7 +3,7 @@ import { applyD1Migrations } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import "../../src/worker/index";
-import { createMonitor } from "../../src/worker/db/monitors";
+import { createMonitor, updateMonitor } from "../../src/worker/db/monitors";
 import { PLAN_BUDGETS } from "../../src/worker/lib/budget";
 import { CRON_CADENCE, platformCadence, type Cadence } from "../../src/worker/lib/cadence";
 import { runScheduled, type RunResult } from "../../src/worker/scheduler";
@@ -357,29 +357,61 @@ describe("the all-monitors views with a sample a minute", { timeout: 60_000 }, (
 });
 
 describe("a plain install's cron", { timeout: 60_000 }, () => {
-  it("still checks every polled monitor on each 12-minute run, whatever interval is stored", async () => {
-    const fast = await addMonitor("Brought over from Hosted", { intervalSeconds: 60 });
+  it("rephases an edited interval from its last check without changing heartbeats", async () => {
+    const site = await addMonitor("Rephase", { intervalSeconds: 600 });
+    await env.DB.prepare("UPDATE monitor_state SET last_checked_at = ?, next_check_at = ? WHERE monitor_id = ?")
+      .bind(T0, T0 + 10 * MINUTE, site.id).run();
+    const replace = (minutes: number, schedule: object = { mode: "always" }) =>
+      createMonitorSchema.parse({ type: "http", name: site.name, config: site.config, intervalSeconds: minutes * 60, schedule });
+    vi.setSystemTime(T0 + 30_000);
+    await updateMonitor(env, site.id, replace(1));
+    const next = async (id: string) => (await env.DB.prepare("SELECT next_check_at FROM monitor_state WHERE monitor_id = ?")
+      .bind(id).first<{ next_check_at: number }>())!.next_check_at;
+    expect(await next(site.id)).toBe(T0 + MINUTE);
+    await updateMonitor(env, site.id, replace(1440));
+    expect(await next(site.id)).toBe(T0 + 1440 * MINUTE);
+
+    const off = { mode: "business_hours", weekdays: [3], start: "08:00", end: "17:00", timezone: "UTC" };
+    await updateMonitor(env, site.id, replace(60, off));
+    expect(await next(site.id)).toBe(Date.UTC(2026, 9, 28, 8));
+
+    const heartbeat = await createMonitor(env, createMonitorSchema.parse({
+      type: "heartbeat", name: "Heartbeat", config: { intervalSeconds: 300, graceSeconds: 60 },
+    }));
+    const before = await next(heartbeat.id);
+    await updateMonitor(env, heartbeat.id, createMonitorSchema.parse({
+      type: "heartbeat", name: "Renamed", config: { intervalSeconds: 60, graceSeconds: 60 },
+    }));
+    expect(await next(heartbeat.id)).toBe(before);
+  });
+
+  it("checks each polled monitor only when its own interval is due", async () => {
+    const fast = await addMonitor("Fast", { intervalSeconds: 60 });
+    const ten = await addMonitor("Ten", { intervalSeconds: 600 });
     const slow = await addMonitor("Hourly", { intervalSeconds: 3600 });
-    for (let k = 0; k < 3; k++) {
-      vi.setSystemTime(T0 + k * 12 * MINUTE);
-      await runScheduled({ cron: "*/12 * * * *", scheduledTime: T0 + k * 12 * MINUTE, noRetry() {} }, env, {
+    const daily = await addMonitor("Daily", { intervalSeconds: 86400 });
+    for (let k = 0; k <= 12; k++) {
+      vi.setSystemTime(T0 + k * MINUTE);
+      await runScheduled({ cron: "* * * * *", scheduledTime: T0 + k * MINUTE, noRetry() {} }, env, {
         cadence: CRON_CADENCE,
         confirmDelayMs: 0,
       });
     }
-    expect(await samplesOf(fast.id)).toBe(3);
-    expect(await samplesOf(slow.id)).toBe(3);
+    expect(await samplesOf(fast.id)).toBe(13);
+    expect(await samplesOf(ten.id)).toBe(2);
+    expect(await samplesOf(slow.id)).toBe(1);
+    expect(await samplesOf(daily.id)).toBe(1);
     const next = await env.DB.prepare("SELECT next_check_at FROM monitor_state WHERE monitor_id = ?")
-      .bind(fast.id)
+      .bind(daily.id)
       .first<{ next_check_at: number }>();
-    // One cron interval after the last check, as before.
-    expect(next!.next_check_at - (T0 + 24 * MINUTE)).toBeGreaterThanOrEqual(12 * MINUTE);
+    expect(next!.next_check_at).toBe(T0 + 86400 * 1000);
     const runs = await env.DB.prepare("SELECT COUNT(*) AS n FROM scheduler_runs").first<{ n: number }>();
-    expect(runs?.n).toBe(3);
-    // The monitors' pages say every 12 minutes, and why.
+    expect(runs?.n).toBe(2);
     expect(await reported(CRON_CADENCE)).toEqual({
-      "Brought over from Hosted": "60 720 install_schedule",
-      Hourly: "3600 720 install_schedule",
+      Fast: "60 60 set",
+      Ten: "600 600 set",
+      Hourly: "3600 3600 set",
+      Daily: "86400 86400 set",
     });
   });
 });

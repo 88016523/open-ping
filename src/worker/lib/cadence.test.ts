@@ -18,9 +18,10 @@ const MINUTE = 60_000;
 const T0 = Date.UTC(2026, 9, 26, 6, 0, 0);
 
 describe("check intervals by cadence", () => {
-  it("checks every polled monitor every 12 minutes on the cron, whatever is stored", () => {
-    expect(checkIntervalSeconds({ type: "http", intervalSeconds: 60 }, CRON_CADENCE)).toBe(720);
-    expect(checkIntervalSeconds({ type: "dns", intervalSeconds: 3600 }, CRON_CADENCE)).toBe(720);
+  it("uses each polled monitor's stored interval on the one-minute cron", () => {
+    expect(checkIntervalSeconds({ type: "http", intervalSeconds: 60 }, CRON_CADENCE)).toBe(60);
+    expect(checkIntervalSeconds({ type: "dns", intervalSeconds: 3600 }, CRON_CADENCE)).toBe(3600);
+    expect(checkIntervalSeconds({ type: "cert", intervalSeconds: 86400 }, CRON_CADENCE)).toBe(86400);
   });
 
   it("uses a monitor's own interval on the platform, never under the plan's shortest", () => {
@@ -38,7 +39,7 @@ describe("check intervals by cadence", () => {
     expect(checkIntervalSeconds({ id: "over", type: "http", intervalSeconds: 60 }, capped, kept)).toBe(720);
     expect(checkIntervalSeconds({ id: "slow", type: "http", intervalSeconds: 3600 }, capped, kept)).toBe(3600);
     expect(checkIntervalSeconds({ id: "over", type: "heartbeat", intervalSeconds: 60 }, capped, kept)).toBe(60);
-    expect(checkIntervalSeconds({ id: "over", type: "http", intervalSeconds: 60 }, CRON_CADENCE, kept)).toBe(720);
+    expect(checkIntervalSeconds({ id: "over", type: "http", intervalSeconds: 60 }, CRON_CADENCE, kept)).toBe(60);
   });
 
   it("never changes a heartbeat's interval", () => {
@@ -58,11 +59,11 @@ describe("effective intervals, and why", () => {
   });
   const plain = (map: ReturnType<typeof effectiveIntervals>) => Object.fromEntries([...map].map(([id, e]) => [id, `${e.seconds} ${e.reason}`]));
 
-  it("says when an install of your own's cron checks at another speed than is stored", () => {
+  it("reports stored intervals as the effective self-hosted cadence", () => {
     expect(plain(effectiveIntervals([m("set", 720, 1), m("fast", 60, 2), m("hourly", 3600, 3), m("hb", 60, 4, { type: "heartbeat" })], CRON_CADENCE))).toEqual({
       set: "720 set",
-      fast: "720 install_schedule",
-      hourly: "720 install_schedule",
+      fast: "60 set",
+      hourly: "3600 set",
       hb: "60 set",
     });
   });
@@ -111,8 +112,8 @@ describe("effective intervals, and why", () => {
 });
 
 describe("due slack", () => {
-  it("is 6 minutes on the cron, as it always was", () => {
-    expect(dueSlackMs(720, CRON_CADENCE)).toBe(6 * MINUTE);
+  it("is 30 seconds on the self-hosted minute ticks", () => {
+    expect(dueSlackMs(720, CRON_CADENCE)).toBe(30_000);
   });
 
   it("is 30 seconds on the platform's minute ticks", () => {
@@ -165,8 +166,10 @@ describe("aligning the next check", () => {
 });
 
 describe("upkeep runs", () => {
-  it("is every run on the cron", () => {
+  it("is the first run of each 12-minute slot on the cron", () => {
     expect(isUpkeepRun(T0, T0 - MINUTE, CRON_CADENCE)).toBe(true);
+    expect(isUpkeepRun(T0 + MINUTE, T0, CRON_CADENCE)).toBe(false);
+    expect(isUpkeepRun(T0 + 12 * MINUTE, T0, CRON_CADENCE)).toBe(true);
   });
 
   it("is the first run of each 12-minute slot on the platform", () => {

@@ -95,17 +95,21 @@ async function latestSample(id: string) {
     .first<{ ok: number; state: string; attempts: number; retry_recovered: number; meta: string | null }>();
 }
 
-async function latestRun() {
-  return env.DB.prepare(
-    `SELECT ok, monitors_checked, confirmations, confirmations_cleared, confirmations_deferred
-     FROM scheduler_runs ORDER BY started_at DESC, rowid DESC LIMIT 1`,
-  ).first<{
-    ok: number;
-    monitors_checked: number;
-    confirmations: number;
-    confirmations_cleared: number;
-    confirmations_deferred: number;
-  }>();
+let lastResult: Awaited<ReturnType<typeof runScheduled>> | null = null;
+async function scheduled(opts: Parameters<typeof runScheduled>[2] = FAST) {
+  lastResult = await runScheduled(controller, env, opts);
+  return lastResult;
+}
+
+function latestRun() {
+  if (!lastResult || lastResult.outcome === "lease_busy") throw new Error("no completed scheduler run");
+  return {
+    ok: Number(lastResult.stats.ok),
+    monitors_checked: lastResult.stats.monitorsChecked,
+    confirmations: lastResult.stats.confirmations,
+    confirmations_cleared: lastResult.stats.confirmationsCleared,
+    confirmations_deferred: lastResult.stats.confirmationsDeferred,
+  };
 }
 
 const FAST = { confirmDelayMs: 1 };
@@ -123,7 +127,7 @@ describe("confirm before alerting", () => {
     await dueAndUp(id);
     const calls = stubTargets({ [url]: [502, 503] });
 
-    await runScheduled(controller, env, FAST);
+    await scheduled();
 
     expect(calls).toEqual([url, url]);
     expect(await state(id)).toMatchObject({ state: "down", last_error: "status_out_of_range" });
@@ -149,7 +153,7 @@ describe("confirm before alerting", () => {
     await env.DB.prepare("UPDATE monitor_state SET next_check_at = 0 WHERE monitor_id = ?").bind(id).run();
 
     let calls = stubTargets({ [url]: [503] });
-    await runScheduled(controller, env, FAST);
+    await scheduled();
     expect(calls).toEqual([url]);
     expect(await openIncidents(id)).toHaveLength(1);
     expect(await latestRun()).toMatchObject({ confirmations: 0 });
@@ -157,7 +161,7 @@ describe("confirm before alerting", () => {
     vi.restoreAllMocks();
     await env.DB.prepare("UPDATE monitor_state SET next_check_at = 0 WHERE monitor_id = ?").bind(id).run();
     calls = stubTargets({ [url]: [200] });
-    await runScheduled(controller, env, FAST);
+    await scheduled();
     expect(calls).toEqual([url]);
     expect(await state(id)).toMatchObject({ state: "up", active_incident_id: null });
     expect(await openIncidents(id)).toHaveLength(0);
@@ -169,7 +173,7 @@ describe("confirm before alerting", () => {
     await dueAndUp(id);
     const calls = stubTargets({ [url]: [502, 200] });
 
-    await runScheduled(controller, env, FAST);
+    await scheduled();
 
     expect(calls).toEqual([url, url]);
     expect(await state(id)).toMatchObject({ state: "up", active_incident_id: null });
@@ -192,7 +196,7 @@ describe("confirm before alerting", () => {
     await dueAndUp(id);
     const calls = stubTargets({ [url]: [500] });
 
-    await runScheduled(controller, env, FAST);
+    await scheduled();
 
     expect(calls).toEqual([url]);
     expect(await openIncidents(id)).toEqual([expect.objectContaining({ confirmed: 0 })]);
@@ -208,7 +212,7 @@ describe("confirm before alerting", () => {
     const tight = { ...PLAN_BUDGETS.free, subrequests: 1 + MAX_REDIRECTS + NOTIFICATION_RESERVE };
     let calls = stubTargets({ [url]: [503] });
 
-    await runScheduled(controller, env, { ...FAST, budget: tight });
+    await scheduled({ ...FAST, budget: tight });
 
     expect(calls).toEqual([url]);
     // Nothing written: still up, still due, no incident, no sample from this run.
@@ -218,7 +222,7 @@ describe("confirm before alerting", () => {
 
     vi.restoreAllMocks();
     calls = stubTargets({ [url]: [503] });
-    await runScheduled(controller, env, FAST);
+    await scheduled();
     expect(calls).toEqual([url, url]);
     expect(await openIncidents(id)).toEqual([expect.objectContaining({ confirmed: 1 })]);
     expect(await latestRun()).toMatchObject({ confirmations: 1, confirmations_deferred: 0 });
@@ -236,7 +240,7 @@ describe("confirm before alerting", () => {
       .run();
     const calls = stubTargets({});
 
-    await runScheduled(controller, env, FAST);
+    await scheduled();
 
     expect(calls).toEqual([]);
     expect(await openIncidents(monitor.id)).toEqual([expect.objectContaining({ confirmed: 0 })]);
@@ -248,8 +252,9 @@ describe("confirm before alerting", () => {
       recentRuns: { confirmations: number | null; confirmationsCleared: number | null; confirmationsDeferred: number | null }[];
     }>();
     expect(diag.recentRuns.some((r) => (r.confirmations ?? 0) > 0)).toBe(true);
-    expect(diag.recentRuns.some((r) => (r.confirmationsCleared ?? 0) > 0)).toBe(true);
-    expect(diag.recentRuns.some((r) => (r.confirmationsDeferred ?? 0) > 0)).toBe(true);
+    // Detailed counts from minute ticks are covered by latestRun above; only
+    // one in each 12-minute slot is kept in Diagnostics.
+    expect(diag.recentRuns.length).toBeGreaterThan(0);
 
     const list = await (await apiRequest("/api/incidents?status=open")).json<{
       incidents: { monitorName: string; confirmed: boolean }[];

@@ -93,7 +93,7 @@ const CONCURRENCY = 6;
 // A monitor whose next check lands within a short window after the run is run
 // now rather than slipping to the following tick (which would otherwise
 // double its effective interval whenever a run takes a moment to reach it):
-// half the gap between runs (6 minutes on the 12-minute cron), lib/cadence.ts.
+// half the gap between runs (30 seconds on the one-minute cron), lib/cadence.ts.
 // Space a run's RDAP lookups (domain monitors) this far apart: rdap.org and the
 // registries rate limit bursts (lib/pace.ts). Most domain cycles are judged from
 // the cached read and make no lookup, so this rarely costs a run any time.
@@ -145,7 +145,7 @@ const RUN_SETTINGS = [
 ] as const;
 
 /**
- * One check cycle (PRD §9): every 12 minutes on the cron, and whenever the
+ * One check cycle (PRD §9): every minute on the self-hosted cron, and whenever the
  * platform calls on OpenPing Hosted (lib/cadence.ts). Acquires an execution lease, evaluates
  * each enabled monitor against its schedule, runs due polled checks
  * (http/dns/tcp/domain/cert) concurrently (with warm-up + retries via the runner),
@@ -170,7 +170,7 @@ export async function runScheduled(
   controller: ScheduledController,
   baseEnv: Env,
   /**
-   * `cadence`: how this install is scheduled (lib/cadence.ts); the 12-minute
+   * `cadence`: how this install is scheduled (lib/cadence.ts); the one-minute
    * cron unless the platform calls (routes/platform.ts). Tests only: a
    * different budget than the plan's, a shorter re-check pause or RDAP
    * spacing, regional stand-ins.
@@ -193,9 +193,9 @@ export async function runScheduled(
   const cadence = opts.cadence ?? CRON_CADENCE;
   // What due checks are measured from (the platform's tick, lib/cadence.ts).
   const base = runBaseTime(now, controller.scheduledTime, cadence);
-  // On the platform, one run per 12-minute slot keeps a record and does the
+  // In either mode, one run per 12-minute slot keeps a record and does the
   // upkeep (lib/cadence.ts); the record's insert tests the same thing in SQL.
-  const slot = cadence.kind === "platform" ? upkeepSlot(now) : undefined;
+  const slot = upkeepSlot(now);
 
   // Round trip 1: take the lease, open the run record (only if the lease was
   // won), and read what the run needs. A batch is one transaction, so the run
@@ -237,7 +237,7 @@ export async function runScheduled(
   let stats: RunStats;
   try {
     // Each polled monitor at the interval this cadence checks it at
-    // (lib/cadence.ts): 12 minutes on the cron, its own on the platform, and
+    // (lib/cadence.ts): its own interval on the cron or platform, and
     // never more fast monitors than the plan allows (active ones, then the oldest, keep their
     // speed, shared/check-interval.ts).
     // The API reports the same numbers (effectiveIntervals), so a monitor's
@@ -600,7 +600,7 @@ export async function runScheduled(
       parseJSONSetting<Partial<RetentionConfig>>(settings.get("retention")),
     );
     const claim = take > 0 ? [{ label: "outbox claim", stmt: claimDueStatement(env, Date.now(), take) }] : [];
-    // The upkeep, once per 12 minutes on the platform (lib/cadence.ts): only
+    // The upkeep, once per 12 minutes in either mode (lib/cadence.ts): only
     // what changed since the last run whose rollups landed (history/rollups.ts).
     const compaction = upkeep
       ? compactionStatements(env, now, retention, runStartedAt(compactedRes), {

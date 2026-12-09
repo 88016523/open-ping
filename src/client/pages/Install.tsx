@@ -211,7 +211,7 @@ export default function Install() {
             <Code>npm run deploy</Code>
             <p>
               It builds, creates the database the first time, sets up its tables and deploys, then prints your address,
-              like <C>https://open-ping.your-name.workers.dev</C>. The checks start on their own every 12 minutes.
+              like <C>https://open-ping.your-name.workers.dev</C>. A minute Cron Trigger checks each monitor when its chosen interval is due.
             </p>
           </Step>
 

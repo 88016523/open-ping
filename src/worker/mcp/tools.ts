@@ -46,6 +46,7 @@ import type { HostedPlan } from "../lib/plan-limits";
 import { cadenceFor, withInterval } from "../lib/monitor-intervals";
 import { effectiveIntervals } from "../lib/cadence";
 import { checkedEveryText } from "../../shared/check-interval";
+import { checkIntervalSecondsSchema, SELF_HOSTED_DEFAULT_INTERVAL_SECONDS } from "../../shared/schemas";
 import {
   createMonitorAndCheck,
   listMonitorUptime,
@@ -643,7 +644,6 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       .optional()
       .describe('Status page settings, e.g. {"visible":true,"name":"API","showUptime":true}.'),
     categoryId: z.string().max(64).nullable().optional().describe("Category id from list_categories, or null."),
-    // OpenPing Hosted only: a plain install checks every polled monitor on each 12-minute run.
     ...(ctx.plan
       ? {
           intervalSeconds: z
@@ -655,7 +655,11 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
                 fastMonitorsHint(ctx.plan.limits),
             ),
         }
-      : {}),
+      : {
+          intervalSeconds: checkIntervalSecondsSchema.optional().describe(
+            `Polled monitors: seconds between checks, a whole number of minutes from 60 to 86400. New monitors default to ${SELF_HOSTED_DEFAULT_INTERVAL_SECONDS}.`,
+          ),
+        }),
     assertions: z
       .array(anyObject())
       .max(50)
@@ -670,7 +674,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       description: [
         ctx.plan
           ? "Create a monitor. Validated exactly like the web editor. Polled monitors are checked every intervalSeconds."
-          : "Create a monitor. Validated exactly like the web editor. Polled monitors run every 12 minutes.",
+          : "Create a monitor. Validated exactly like the web editor. Polled monitors run at their chosen interval (10 minutes by default).",
         'http config: {"url":"https://...","method":"GET","expectedStatus":{"min":200,"max":399},"timeoutMs":60000}.',
         'heartbeat config: {"intervalSeconds":3600,"graceSeconds":300}; the result has the ping URL, shown only this once.',
         'dns: {"hostname":"example.com","recordType":"A"}. tcp: {"host":"db.example.com","port":5432}. domain: {"domain":"example.com","warnDays":30}.',

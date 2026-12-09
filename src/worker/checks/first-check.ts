@@ -11,7 +11,7 @@ import { checkerUserAgent } from "../lib/user-agent";
  * A new monitor's first check, run right after it is created (REST, the web
  * editor, MCP and the CLI all create through the same path) so the dashboard
  * shows a real state within seconds instead of waiting for the next cron run,
- * up to 12 minutes away.
+ * up to a minute away.
  *
  * It makes the same decision the scheduler would for this monitor on its next
  * tick: an active maintenance window shows Maintenance, outside its schedule

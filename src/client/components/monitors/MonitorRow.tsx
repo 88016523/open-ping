@@ -152,8 +152,8 @@ function ScheduleCell({ schedule }: { schedule: Schedule | undefined }) {
 
 /**
  * How often a polled monitor is really checked, under its schedule. When that
- * isn't its setting (a plan's limits, or an install of your own's 12-minute
- * schedule) it is amber, and a disclosure that a tap, a click or the keyboard
+ * isn't its setting (for example because of a Hosted plan's limits), it is
+ * amber, and a disclosure that a tap, a click or the keyboard
  * opens says why (nothing here is hover-only). Escape closes it.
  */
 function IntervalCell({ monitor }: { monitor: MonitorSummary }) {

@@ -29,7 +29,7 @@ also have **Confirm failures** (below). This page focuses on the per-type
 ## First check right away
 
 A new monitor is checked as soon as you create it, from the web editor, the API (`POST /api/monitors`), MCP `create_monitor` or `op monitors create`.
-The dashboard shows a real state within seconds instead of after the next cron run, up to 12 minutes later.
+The dashboard shows a real state within seconds instead of after the next cron run, up to a minute later.
 It makes the same decision the scheduler would: inside a maintenance window it shows Maintenance, outside its schedule it shows Scheduled off, and a polled monitor is checked once and the result stored (an SSL certificate monitor that can't be read shows Can't check).
 That first check is a warm-up cycle, like the first check of any monitor: if it fails, the monitor shows Warming up, no incident opens and nothing alerts, and the next scheduled check is a normal one.
 A heartbeat monitor waits for its first ping.
@@ -62,7 +62,7 @@ Details:
   See [Domain expiry](#when-a-lookup-fails).
 - **It fits the free plan.**
   The re-check costs one more outbound fetch and no database queries.
-  If a run has no fetch left for it, the failure is not recorded at all and the monitor stays due, so the next run (12 minutes later) checks and confirms it first; an unconfirmed failure never alerts.
+  If a run has no fetch left for it, the failure is not recorded at all and the monitor stays due, so the next minute's run checks and confirms it first; an unconfirmed failure never alerts.
   See [FREE_TIER.md](./FREE_TIER.md).
 - **Where it's counted.**
   Settings > Diagnostics shows each scheduler run's re-checks ("Re-checks", with how many cleared and, in the tooltip, how many waited for budget); `/api/diagnostics` returns `confirmations`, `confirmationsCleared` and `confirmationsDeferred` per run.

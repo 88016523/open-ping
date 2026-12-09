@@ -22,9 +22,10 @@ const http = (extra: Record<string, unknown> = {}) =>
   createMonitorSchema.parse({ type: "http", name: "Site", config: { url: "https://example.com/" }, ...extra });
 
 describe("withCheckInterval", () => {
-  it("is always 12 minutes on a plain install", () => {
-    expect(interval(withCheckInterval(http({ intervalSeconds: 60 }), undefined))).toBe(720);
-    expect(interval(withCheckInterval(http(), undefined))).toBe(720);
+  it("uses a self-hosted interval, defaulting to 10 minutes and retaining it on edit", () => {
+    expect(interval(withCheckInterval(http({ intervalSeconds: 60 }), undefined))).toBe(60);
+    expect(interval(withCheckInterval(http(), undefined))).toBe(600);
+    expect(interval(withCheckInterval(http(), undefined, { type: "http", intervalSeconds: 86400 }))).toBe(86400);
   });
 
   it("keeps what was sent on Hosted, or the stored one on an edit, or the default on a create", () => {
@@ -44,6 +45,6 @@ describe("importedCheckInterval", () => {
   it("restores a monitor faster than the plan at the plan's shortest", () => {
     expect(interval(importedCheckInterval(http({ intervalSeconds: 60 }), plan("hosted")))).toBe(720);
     expect(interval(importedCheckInterval(http({ intervalSeconds: 60 }), plan("hosted_fast")))).toBe(60);
-    expect(interval(importedCheckInterval(http({ intervalSeconds: 60 }), undefined))).toBe(720);
+    expect(interval(importedCheckInterval(http({ intervalSeconds: 60 }), undefined))).toBe(60);
   });
 });
