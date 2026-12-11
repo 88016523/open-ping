@@ -52,6 +52,7 @@ import {
   type OverviewHistoryResponse,
   type TimeRange,
 } from "../../shared/time-range";
+import { compareMonitorTypeName } from "../../shared/monitor-order";
 
 /** GET /api/overview adds maintenance to the shared overview shape. */
 interface MaintenanceEntry {
@@ -250,7 +251,7 @@ export default function Dashboard() {
               tabIndex={0}
               className="stagger mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
             >
-              {filterByMonitorType(monitors, visibleType).map((m) => (
+              {filterByMonitorType(monitors, visibleType).sort(compareMonitorTypeName).map((m) => (
                 <MonitorCard
                   key={m.id}
                   monitor={m}

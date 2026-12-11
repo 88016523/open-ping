@@ -17,6 +17,7 @@ import {
   type IncidentUpdateStatus,
 } from "../db/incident-updates";
 import { IN_JSON_LIST, jsonList } from "../db/sql-list";
+import { compareMonitorTypeName } from "../../shared/monitor-order";
 
 /**
  * Public status-page API mounted at /api/public (PRD §15). This router is
@@ -636,7 +637,7 @@ publicStatus.get("/status", async (c) => {
   );
   if (updatedAt === 0) updatedAt = now;
 
-  // --- Group + sort (services by sortOrder then name; null group last) ---
+  // --- Group + sort (groups retain sortOrder; services follow type then name) ---
   const groupMap = new Map<
     string | null,
     { service: PublicService; sortOrder: number }[]
@@ -648,11 +649,7 @@ publicStatus.get("/status", async (c) => {
   }
   const groups = [...groupMap.entries()]
     .map(([groupName, arr]) => {
-      arr.sort(
-        (a, b) =>
-          a.sortOrder - b.sortOrder ||
-          a.service.name.localeCompare(b.service.name),
-      );
+      arr.sort((a, b) => compareMonitorTypeName(a.service, b.service));
       return {
         name: groupName,
         services: arr.map((x) => x.service),

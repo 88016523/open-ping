@@ -1,6 +1,7 @@
 import type { MonitorSummary } from "../lib/types";
 import { monitorTypeLabel } from "../lib/types";
 import type { MonitorState } from "../../shared/states";
+import { compareMonitorTypeName } from "../../shared/monitor-order";
 
 export type MonitorSortMode = "status" | "name" | "recent" | "uptime" | "response";
 
@@ -10,18 +11,7 @@ export interface MonitorSortStats {
   typicalResponseMs: number | null;
 }
 
-const STATUS_PRIORITY: Record<MonitorState, number> = {
-  down: 0,
-  suspended: 1,
-  degraded: 2,
-  warming_up: 3,
-  unknown: 4,
-  cant_check: 4,
-  maintenance: 5,
-  scheduled_off: 6,
-  paused: 7,
-  up: 8,
-};
+const outagePriority = (state: MonitorState) => state === "down" ? 0 : state === "suspended" ? 1 : 2;
 
 export function filterAndSortMonitors(
   monitors: MonitorSummary[],
@@ -48,7 +38,7 @@ export function filterAndSortMonitors(
       );
     })
     .sort((a, b) => {
-      if (sort === "name") return a.name.localeCompare(b.name);
+      if (sort === "name") return compareMonitorTypeName(a, b);
       if (sort === "recent") {
         return (b.lastCheckedAt ?? 0) - (a.lastCheckedAt ?? 0);
       }
@@ -64,10 +54,7 @@ export function filterAndSortMonitors(
         const rb = stats[b.id]?.typicalResponseMs ?? -1;
         return rb - ra || a.name.localeCompare(b.name);
       }
-      return (
-        STATUS_PRIORITY[a.state] - STATUS_PRIORITY[b.state] ||
-        a.name.localeCompare(b.name)
-      );
+      return outagePriority(a.state) - outagePriority(b.state) || compareMonitorTypeName(a, b);
     });
 }
 

@@ -466,6 +466,30 @@ describe("GET /status per-page resolution + scoping", () => {
     expect(serialized).not.toContain("SECRET_BODY");
   });
 
+  it("keeps group order but sorts each group's public services by type and name", async () => {
+    vi.mocked(getStatusPageBySlug).mockResolvedValue(makePage({ slug: "sorted" }));
+    vi.mocked(listMonitors).mockResolvedValue([
+      makeMonitor("late-http", { name: "Later", type: "http", public: { group: "Later", sortOrder: 20 } }),
+      makeMonitor("tcp", { name: "Alpha", type: "tcp", public: { group: "Earlier", sortOrder: 1 } }),
+      makeMonitor("http-z", { name: "Zulu", type: "http", public: { group: "Earlier", sortOrder: 9 } }),
+      makeMonitor("dns", { name: "DNS", type: "dns", public: { group: "Earlier", sortOrder: 0 } }),
+      makeMonitor("http-a", { name: "Alpha", type: "http", public: { group: "Earlier", sortOrder: 99 } }),
+    ]);
+    const env = makeDb({ states: [
+      { monitor_id: "late-http", state: "up" },
+      { monitor_id: "tcp", state: "up" },
+      { monitor_id: "http-z", state: "up" },
+      { monitor_id: "dns", state: "down" },
+      { monitor_id: "http-a", state: "up" },
+    ] });
+    const body = (await (await publicStatus.request("/status?slug=sorted", {}, env)).json()) as any;
+    expect(body.groups.map((group: any) => [group.name, group.services.map((s: any) => s.id)])).toEqual([
+      ["Earlier", ["http-a", "http-z", "dns", "tcp"]],
+      ["Later", ["late-http"]],
+    ]);
+    expect(body.overall).toBe("partial_outage");
+  });
+
   it("does NOT surface an off-page monitor's incident or scoped maintenance (redaction-scope)", async () => {
     vi.mocked(getStatusPageBySlug).mockResolvedValue(
       makePage({ slug: "api", includeMode: "monitors", monitorIds: ["mon-api"] }),
@@ -669,9 +693,9 @@ describe("GET /status off-hours (scheduled_off)", () => {
     const body = (await (await publicStatus.request("/status", {}, env)).json()) as any;
     const services = body.groups.flatMap((g: any) => g.services);
     expect(services.map((s: any) => [s.name, s.state])).toEqual([
-      ["Certificate", "degraded"],
-      ["Domain", "degraded"],
       ["Site", "operational"],
+      ["Domain", "degraded"],
+      ["Certificate", "degraded"],
     ]);
     expect(body.overall).toBe("operational");
   });
