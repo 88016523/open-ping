@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
@@ -22,6 +23,8 @@ import { Card, CardHeader, CardTitle } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { PageTitle } from "../components/ui/PageTitle";
 import { PullToRefresh } from "../components/PullToRefresh";
+import { MonitorTypeTabs } from "../components/monitors/MonitorTypeTabs";
+import { activeMonitorType, filterByMonitorType, type MonitorTypeFilter } from "../lib/monitor-type-filter";
 import { RangeControl } from "../components/ui/RangeControl";
 import { Skeleton } from "../components/ui/Skeleton";
 import { StatusStrip, StripLegend } from "../components/charts/StatusStrip";
@@ -131,6 +134,7 @@ const accentButton =
 
 export default function Dashboard() {
   const [range, setRange] = useTimeRange("overview");
+  const [monitorType, setMonitorType] = useState<MonitorTypeFilter>("all");
   const { data, loading, error, reload } = useFetch<OverviewPayload>("/api/overview");
   const history = useFetch<OverviewHistoryResponse>(`/api/overview/history?range=${range}`);
   const refresh = () => Promise.all([reload(), history.reload()]);
@@ -156,6 +160,7 @@ export default function Dashboard() {
   const counts = data?.counts;
   // A monitor deleted moments ago (its Undo toast may still show) is already gone here.
   const monitors = (data?.monitors ?? []).filter((m) => !isPending(`monitor:${m.id}`));
+  const visibleType = activeMonitorType(monitorType, monitors);
   const channels = data?.channels ?? [];
   const h = history.data;
   // While a new range loads, the previous one stays on screen, dimmed.
@@ -231,8 +236,21 @@ export default function Dashboard() {
                 Manage <ArrowRight className="size-3.5" />
               </Link>
             </div>
-            <div className="stagger grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {monitors.map((m) => (
+            <MonitorTypeTabs
+              id="overview-monitor-types"
+              panelId="overview-monitor-list"
+              items={monitors}
+              value={monitorType}
+              onChange={setMonitorType}
+            />
+            <div
+              id="overview-monitor-list"
+              role="tabpanel"
+              aria-labelledby={`overview-monitor-types-${visibleType}`}
+              tabIndex={0}
+              className="stagger mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+            >
+              {filterByMonitorType(monitors, visibleType).map((m) => (
                 <MonitorCard
                   key={m.id}
                   monitor={m}

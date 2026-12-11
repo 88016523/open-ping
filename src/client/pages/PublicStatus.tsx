@@ -18,6 +18,9 @@ import { safeHttpUrl } from "../lib/api";
 import { Logo } from "../components/Logo";
 import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
+import { MonitorTypeTabs } from "../components/monitors/MonitorTypeTabs";
+import { activeMonitorType, filterGroupsByMonitorType, type MonitorTypeFilter } from "../lib/monitor-type-filter";
+import type { MonitorType } from "../../shared/states";
 import { cn } from "../lib/cn";
 import { setPageMeta } from "../lib/meta";
 import {
@@ -67,6 +70,8 @@ interface UptimeBarPoint {
 
 interface PublicService {
   id: string;
+  /** Optional when viewing a response cached from an older Worker. */
+  type?: MonitorType;
   name: string;
   description: string | null;
   state: ServiceState;
@@ -262,6 +267,9 @@ export default function PublicStatus({ asHome = false }: { asHome?: boolean } = 
   // param) still resolves to the default page. Encode it so it is a safe query
   // value. The response JSON shape is identical with or without a slug.
   const { slug } = useParams();
+  const [selection, setSelection] = useState<{ slug: string | undefined; type: MonitorTypeFilter }>({ slug, type: "all" });
+  const selectedType = selection.slug === slug ? selection.type : "all";
+  const setSelectedType = (type: MonitorTypeFilter) => setSelection({ slug, type });
   const path = `/api/public/status${
     slug ? `?slug=${encodeURIComponent(slug)}` : ""
   }`;
@@ -338,7 +346,10 @@ export default function PublicStatus({ asHome = false }: { asHome?: boolean } = 
   }
 
   const { page, overall, updatedAt, groups, activeIncidents, recentIncidents } = data;
-  const serviceCount = groups.reduce((n, g) => n + g.services.length, 0);
+  const services = groups.flatMap((group) => group.services);
+  const serviceCount = services.length;
+  const visibleType = activeMonitorType(selectedType, services);
+  const visibleGroups = filterGroupsByMonitorType(groups, visibleType);
   const overallMeta = overallMetaFor(overall, serviceCount);
   const activeMaintenance = data.maintenance.active;
   const hasCallouts = activeMaintenance.length > 0 || activeIncidents.length > 0;
@@ -466,22 +477,37 @@ export default function PublicStatus({ asHome = false }: { asHome?: boolean } = 
         )}
 
         {/* Service groups */}
-        {groups.map((group, gi) => (
-          <section key={`group-${gi}`} className="mt-8">
-            <h2 className="mb-3 text-sm font-semibold tracking-tight text-ink-muted">
-              {group.name || "Services"}
-            </h2>
-            {group.services.length === 0 ? (
-              <Card className="text-sm text-ink-faint">No services in this group.</Card>
-            ) : (
-              <Card className="divide-y divide-line p-0">
-                {group.services.map((service) => (
-                  <ServiceRow key={service.id} service={service} />
-                ))}
-              </Card>
-            )}
-          </section>
-        ))}
+        {serviceCount > 0 && (
+          <>
+            <div className="mt-8">
+              <MonitorTypeTabs
+                id="public-monitor-types"
+                panelId="public-service-list"
+                items={services}
+                value={selectedType}
+                onChange={setSelectedType}
+              />
+            </div>
+            <div id="public-service-list" role="tabpanel" aria-labelledby={`public-monitor-types-${visibleType}`} tabIndex={0}>
+              {visibleGroups.map((group, gi) => (
+                <section key={`group-${gi}`} className="mt-8">
+                  <h2 className="mb-3 text-sm font-semibold tracking-tight text-ink-muted">
+                    {group.name || "Services"}
+                  </h2>
+                  {group.services.length === 0 ? (
+                    <Card className="text-sm text-ink-faint">No services in this group.</Card>
+                  ) : (
+                    <Card className="divide-y divide-line p-0">
+                      {group.services.map((service) => (
+                        <ServiceRow key={service.id} service={service} />
+                      ))}
+                    </Card>
+                  )}
+                </section>
+              ))}
+            </div>
+          </>
+        )}
 
         {/* Recent incidents */}
         <section className="mt-10">

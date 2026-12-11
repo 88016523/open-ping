@@ -18,6 +18,8 @@ import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { PageTitle } from "../components/ui/PageTitle";
 import { PullToRefresh } from "../components/PullToRefresh";
+import { MonitorTypeTabs } from "../components/monitors/MonitorTypeTabs";
+import { activeMonitorType, filterByMonitorType, type MonitorTypeFilter } from "../lib/monitor-type-filter";
 import { api } from "../lib/api";
 import { useBootstrap } from "../lib/bootstrap";
 import { fastUsage, monitorLimitReached, planUsageLine, usePlan } from "../lib/plan-limits";
@@ -63,6 +65,7 @@ export default function Monitors() {
   const plan = usePlan();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | MonitorState>("all");
+  const [monitorType, setMonitorType] = useState<MonitorTypeFilter>("all");
   const [sort, setSort] = useState<MonitorSortMode>("status");
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [showGroups, setShowGroups] = useState(false);
@@ -80,10 +83,11 @@ export default function Monitors() {
     () => new Map((statsData?.monitors ?? []).map((m) => [m.id, m.schedule])),
     [statsData?.monitors],
   );
+  const visibleType = activeMonitorType(monitorType, monitors);
 
   const visibleMonitors = useMemo(() => {
-    return filterAndSortMonitors(monitors, query, status, sort, stats);
-  }, [monitors, query, sort, status, stats]);
+    return filterAndSortMonitors(filterByMonitorType(monitors, visibleType), query, status, sort, stats);
+  }, [monitors, visibleType, query, sort, status, stats]);
 
   const groupedMonitors = useMemo(
     () => groupMonitors(visibleMonitors),
@@ -236,6 +240,17 @@ export default function Monitors() {
         </div>
       ) : (
         <section aria-label="Monitor list" className="mt-5 min-w-0">
+          {!initialLoading && (
+            <div className="mb-3">
+              <MonitorTypeTabs
+                id="manage-monitor-types"
+                panelId="manage-monitor-list"
+                items={monitors}
+                value={monitorType}
+                onChange={setMonitorType}
+              />
+            </div>
+          )}
           <div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-2">
               <label className="inline-flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-xs text-ink-muted md:hidden">
@@ -360,33 +375,40 @@ export default function Monitors() {
             </div>
           )}
 
-          <Card className="p-0">
-            <MonitorListHeader allSelected={allVisibleSelected} onToggleAll={toggleAll} />
-            {initialLoading ? (
-              <>
-                <MonitorListSkeleton />
-                <span className="sr-only" role="status">Loading monitors</span>
-              </>
-            ) : visibleMonitors.length === 0 ? (
-              <p className="px-5 py-10 text-center text-sm text-ink-muted">
-                No monitors match those filters.
-              </p>
-            ) : showGroups ? (
-              <div className="divide-y divide-line">
-                {groupedMonitors.map((group) => (
-                  <div key={group.key} className="divide-y divide-line">
-                    <div className="flex items-center justify-between bg-canvas/35 px-4 py-2 text-[11px] font-medium tracking-wide text-ink-faint uppercase">
-                      <span>{group.label}</span>
-                      <span>{group.monitors.length}</span>
+          <div
+            id="manage-monitor-list"
+            role={initialLoading ? undefined : "tabpanel"}
+            aria-labelledby={initialLoading ? undefined : `manage-monitor-types-${visibleType}`}
+            tabIndex={initialLoading ? undefined : 0}
+          >
+            <Card className="p-0">
+              <MonitorListHeader allSelected={allVisibleSelected} onToggleAll={toggleAll} />
+              {initialLoading ? (
+                <>
+                  <MonitorListSkeleton />
+                  <span className="sr-only" role="status">Loading monitors</span>
+                </>
+              ) : visibleMonitors.length === 0 ? (
+                <p className="px-5 py-10 text-center text-sm text-ink-muted">
+                  No monitors match those filters.
+                </p>
+              ) : showGroups ? (
+                <div className="divide-y divide-line">
+                  {groupedMonitors.map((group) => (
+                    <div key={group.key} className="divide-y divide-line">
+                      <div className="flex items-center justify-between bg-canvas/35 px-4 py-2 text-[11px] font-medium tracking-wide text-ink-faint uppercase">
+                        <span>{group.label}</span>
+                        <span>{group.monitors.length}</span>
+                      </div>
+                      <div className="stagger divide-y divide-line">{group.monitors.map(renderRow)}</div>
                     </div>
-                    <div className="stagger divide-y divide-line">{group.monitors.map(renderRow)}</div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="stagger divide-y divide-line">{visibleMonitors.map(renderRow)}</div>
-            )}
-          </Card>
+                  ))}
+                </div>
+              ) : (
+                <div className="stagger divide-y divide-line">{visibleMonitors.map(renderRow)}</div>
+              )}
+            </Card>
+          </div>
         </section>
       )}
     </div>
