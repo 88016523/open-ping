@@ -446,6 +446,26 @@ describe("GET /status per-page resolution + scoping", () => {
     expect(JSON.stringify(body)).not.toContain("Database");
   });
 
+  it("exposes types only for visible services included on this public page", async () => {
+    vi.mocked(getStatusPageBySlug).mockResolvedValue(
+      makePage({ slug: "api", includeMode: "monitors", monitorIds: ["mon-api", "mon-tcp", "mon-private"] }),
+    );
+    vi.mocked(listMonitors).mockResolvedValue([
+      makeMonitor("mon-api", { name: "API", type: "http" }),
+      makeMonitor("mon-tcp", { name: "Port", type: "tcp" }),
+      makeMonitor("mon-private", { name: "Private", type: "dns", public: { visible: false } }),
+      makeMonitor("mon-off-page", { name: "Off page", type: "cert" }),
+    ]);
+    const body = (await (await publicStatus.request("/status?slug=api", {}, makeDb({}))).json()) as any;
+    expect(body.groups.flatMap((g: any) => g.services.map((s: any) => [s.name, s.type]))).toEqual([
+      ["API", "http"], ["Port", "tcp"],
+    ]);
+    const serialized = JSON.stringify(body);
+    expect(serialized).not.toContain("Private");
+    expect(serialized).not.toContain("Off page");
+    expect(serialized).not.toContain("SECRET_BODY");
+  });
+
   it("does NOT surface an off-page monitor's incident or scoped maintenance (redaction-scope)", async () => {
     vi.mocked(getStatusPageBySlug).mockResolvedValue(
       makePage({ slug: "api", includeMode: "monitors", monitorIds: ["mon-api"] }),

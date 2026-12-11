@@ -25,8 +25,8 @@ import { IN_JSON_LIST, jsonList } from "../db/sql-list";
  * config (URLs, request bodies, auth/credentials, headers), its heartbeat
  * token, or any internal diagnostic error (monitor_state.last_error, the
  * incidents.error column, private notes). Incident/maintenance copy comes only
- * from the admin-authored `public_message`; service identity comes only from the
- * public display name, falling back to the monitor name. Anything the operator
+ * from the admin-authored `public_message`; a service exposes only its type and
+ * public display name (falling back to the monitor name). Anything the operator
  * has not explicitly marked public (public.visible / incidents.public) is
  * omitted or anonymized to "A service".
  */
@@ -75,6 +75,7 @@ interface PublicBar {
 
 interface PublicService {
   id: string;
+  type: MonitorType;
   name: string;
   description: string | null;
   state: PublicServiceState;
@@ -615,6 +616,7 @@ publicStatus.get("/status", async (c) => {
 
       const service: PublicService = {
         id: m.id,
+        type: m.type,
         name: m.public.name || m.name,
         description: pub.description ?? null,
         state,
