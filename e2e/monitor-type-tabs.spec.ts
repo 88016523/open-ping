@@ -84,3 +84,51 @@ test("filters the three monitor lists without changing the public overall status
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
   }
 });
+
+test("All orders each list by type and name, including public services within a group", async ({ page, request }) => {
+  const stamp = Date.now().toString(36);
+  const httpAlpha = `Alpha web ${stamp}`;
+  const httpZulu = `Zulu web ${stamp}`;
+  const tcpAlpha = `Alpha port ${stamp}`;
+  const names = [httpAlpha, httpZulu, tcpAlpha];
+  const create = async (name: string, type: string, config: unknown, sortOrder: number) => {
+    const response = await request.post("/api/monitors", {
+      data: { name, type, config, enabled: false, public: { visible: true, group: "Mixed", sortOrder } },
+      headers,
+    });
+    expect(response.status(), await response.text()).toBe(201);
+    return (await response.json() as { monitor: { id: string } }).monitor.id;
+  };
+  const tcpId = await create(tcpAlpha, "tcp", { host: "203.0.113.10", port: 8080 }, 0);
+  const zuluId = await create(httpZulu, "http", { url: `https://zulu-${stamp}.example.com/` }, 1);
+  const alphaId = await create(httpAlpha, "http", { url: `https://alpha-${stamp}.example.com/` }, 99);
+  const orderOf = (rows: string[]) => rows.flatMap((row) => names.filter((name) => row.includes(name)));
+
+  await page.goto("/");
+  const overview = page.locator("#overview-monitor-list");
+  await expect(overview.getByText(httpAlpha)).toBeVisible();
+  expect(orderOf(await overview.locator(":scope > div").allTextContents())).toEqual(names);
+  await page.getByRole("tablist", { name: "Filter monitors by type" }).getByRole("tab", { name: /^HTTP/ }).click();
+  expect(orderOf(await overview.locator(":scope > div").allTextContents())).toEqual(names.slice(0, 2));
+
+  await page.goto("/monitors");
+  const list = page.locator("#manage-monitor-list");
+  await expect(list.getByText(httpAlpha).filter({ visible: true }).first()).toBeVisible();
+  expect(orderOf(await list.locator(".stagger > div.animate-enter").allTextContents())).toEqual(names);
+  await page.getByRole("combobox", { name: "Sort monitors" }).selectOption("name");
+  expect(orderOf(await list.locator(".stagger > div.animate-enter").allTextContents())).toEqual(names);
+
+  const slug = `type-order-${stamp}`;
+  const response = await request.post("/api/status-pages", {
+    data: { name: `Type order ${stamp}`, slug, enabled: true, includeMode: "monitors", monitorIds: [tcpId, zuluId, alphaId] },
+    headers,
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  await page.goto(`/status/${slug}`);
+  const rows = page.locator("#public-service-list section .divide-y > div");
+  await expect(rows).toHaveCount(3);
+  expect(orderOf(await rows.allTextContents())).toEqual(names);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(orderOf(await rows.allTextContents())).toEqual(names);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});

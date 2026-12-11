@@ -352,7 +352,7 @@ export default function Monitors() {
                   className="w-full min-w-0 appearance-none truncate rounded-lg border border-line bg-surface py-2.5 pr-8 pl-8 text-base text-ink sm:w-auto sm:py-2 sm:text-xs"
                 >
                   <option value="status">Down first</option>
-                  <option value="name">Name</option>
+                  <option value="name">Type, then name</option>
                   <option value="uptime">Lowest 7-day uptime</option>
                   <option value="response">Slowest response</option>
                   <option value="recent">Recently checked</option>
